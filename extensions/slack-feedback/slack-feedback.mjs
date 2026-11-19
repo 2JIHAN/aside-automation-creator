@@ -391,10 +391,11 @@ async function setup() {
   if (process.platform !== 'darwin') throw new Error('이 확장은 macOS에서만 설치할 수 있습니다.');
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   const ask = question => new Promise(resolve => rl.question(question, answer => resolve(answer.trim())));
+  // 안내를 입력 줄과 같은 줄에 두면 일부 터미널에서 readline이 줄을 다시 그리며 지워버린다.
   const askSecret = async question => {
-    process.stdout.write(question);
+    console.log(question + ' (붙여넣고 Enter, 화면에는 보이지 않습니다)');
     rl._writeToOutput = () => {};
-    try { return await ask(''); } finally { delete rl._writeToOutput; process.stdout.write('\n'); }
+    try { return await ask(''); } finally { delete rl._writeToOutput; console.log('   입력했습니다.'); }
   };
   const open = url => execFileSync('/usr/bin/open', [url]);
   try {
@@ -410,11 +411,11 @@ async function setup() {
 
     console.log('\n3. 만든 앱의 Basic Information 화면 App Credentials에서 값을 복사해 붙여넣으세요.');
     const clientId = await ask('   Client ID: ');
-    const clientSecret = await askSecret('   Client Secret (입력은 화면에 보이지 않습니다): ');
+    const clientSecret = await askSecret('   Client Secret');
 
     console.log('\n4. 같은 화면 아래 App-Level Tokens에서 Generate Token and Scopes를 누르세요.');
     console.log('   이름은 자유롭게 짓고 connections:write를 추가한 뒤 Generate를 누르세요.');
-    const appToken = await askSecret('   xapp-로 시작하는 토큰 (입력은 화면에 보이지 않습니다): ');
+    const appToken = await askSecret('   xapp-로 시작하는 토큰');
     if (!appToken.startsWith('xapp-')) throw new Error('xapp-로 시작하는 앱 토큰이 아닙니다.');
     await slackApi(appToken, 'apps.connections.open', {}, true);
     console.log('   앱 토큰을 확인했습니다.\n');
