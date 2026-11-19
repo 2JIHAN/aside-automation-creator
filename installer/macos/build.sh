@@ -25,6 +25,7 @@ for item in SKILL.md engine.mjs clear-quarantine.sh README.md install-to-aside.s
 mkdir -p "$RES/payload/assets"
 /bin/cp -R "$ROOT/assets/scenarios" "$RES/payload/assets/"
 if [ -d "$ROOT/references" ]; then /bin/cp -R "$ROOT/references" "$RES/payload/"; fi
+if [ -d "$ROOT/extensions" ]; then /bin/cp -R "$ROOT/extensions" "$RES/payload/"; fi
 /bin/cp "$ROOT/installer/macos/bootstrap.sh" "$ROOT/installer/macos/adopt-app.sh" "$RES/"
 find "$RES/payload" -type f -name .DS_Store -delete
 SPARKLE_VERSION=2.10.1

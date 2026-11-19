@@ -1,0 +1,4 @@
+#!/bin/sh
+# 백그라운드 등록이 실행하는 파일이다. macOS 로그인 항목에 이 이름이 보인다.
+export PATH="$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+exec "$(dirname -- "$0")/slack-feedback" run

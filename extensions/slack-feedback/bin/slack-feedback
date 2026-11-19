@@ -1,0 +1,6 @@
+#!/bin/sh
+# AAC에 포함된 Node로 확장 명령을 실행한다. 설치본 밖에서는 시스템 Node를 쓴다.
+DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+NODE="$DIR/../../runtime/node"
+[ -x "$NODE" ] || NODE=$(command -v node) || { echo 'Node를 찾지 못했습니다.' >&2; exit 1; }
+exec "$NODE" "$DIR/slack-feedback.mjs" "$@"

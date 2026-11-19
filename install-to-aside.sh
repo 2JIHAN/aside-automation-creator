@@ -323,6 +323,7 @@ main() {
     for file in assets runtime; do
       package_tree "$source_directory/$file" "$target/$file"
     done
+    if [ -d "$source_directory/extensions" ]; then package_tree "$source_directory/extensions" "$target/extensions"; fi
     printf '%s\n' "$URL" > "$WORKDIR/package-marker"
     clear_one "$WORKDIR/package-marker"
     package_file "$WORKDIR/package-marker" "$target/.aside-automation-creator-package"
