@@ -448,7 +448,12 @@ async function setup() {
     writeJson(configFile(), { asideEmail, slackUserId: who.user_id, slackUserName: who.user, teamId: who.team_id, teamName: who.team, routines: previous.routines || [] });
     installAgent();
     console.log('\n설치를 마쳤습니다. 수신기가 백그라운드에서 실행 중입니다.');
-    console.log('Slack 알림을 보내는 자동화마다 다음 명령으로 연결하세요.');
+    const routines = previous.routines || [];
+    if (routines.length) {
+      console.log('이미 연결된 자동화가 있어 바로 사용할 수 있습니다.');
+      for (const routine of routines) console.log('  ' + routine);
+    }
+    console.log((routines.length ? '다른 자동화도 연결하려면' : 'Slack 알림을 보내는 자동화마다') + ' 다음 명령을 실행하세요.');
     console.log(`  '${CLI}' connect <자동화 폴더> <알림 단계 .md>\n`);
   } finally { rl.close(); }
 }
