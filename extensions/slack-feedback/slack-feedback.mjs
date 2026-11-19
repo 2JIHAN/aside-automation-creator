@@ -178,6 +178,10 @@ export function makeReceiver({ getConfig, dataDir, api, resume }) {
       if (job.placeholderTs) await api('chat.delete', { channel: job.channel, ts: job.placeholderTs }).catch(error => log('답변중 댓글 삭제 실패', error.message));
       await api('chat.postMessage', { channel: job.channel, thread_ts: job.threadTs, text: `<@${job.user}>\n${summary}` });
     } catch (error) { log('결과 댓글 실패', job.id, error.message); }
+    // 진행 표시는 하나만 남도록 👀를 결과 이모지로 바꾼다.
+    try { await api('reactions.remove', { channel: job.channel, timestamp: job.ts, name: 'eyes' }); } catch (error) {
+      if (error.slackError !== 'no_reaction') log('리액션 삭제 실패', error.message);
+    }
     await react(job.channel, job.ts, ok ? 'white_check_mark' : 'warning');
   }
 

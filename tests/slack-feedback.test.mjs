@@ -56,11 +56,12 @@ test('반영에 성공하면 답변중 댓글을 지우고 작성자를 태그�
   assert.match(resumes[0].prompt, /최연우 해결했으니 빼줘/);
   assert.ok(resumes[0].prompt.includes(routine));
   assert.ok(!resumes[0].prompt.includes(USER), '태그는 수신기가 붙이므로 작성자 ID는 세션에 넘기지 않는다');
-  assert.deepEqual(calls.map(([method]) => method), ['reactions.add', 'chat.postMessage', 'chat.delete', 'chat.postMessage', 'reactions.add']);
+  assert.deepEqual(calls.map(([method]) => method), ['reactions.add', 'chat.postMessage', 'chat.delete', 'chat.postMessage', 'reactions.remove', 'reactions.add']);
   assert.deepEqual(calls[1][1], { channel: CHANNEL, thread_ts: ALERT, text: PLACEHOLDER });
   assert.deepEqual(calls[2][1], { channel: CHANNEL, ts: '9.1' });
   assert.deepEqual(calls[3][1], { channel: CHANNEL, thread_ts: ALERT, text: `<@${USER}>\n최연우 건을 확인 필요에서 뺐습니다.` });
-  assert.equal(calls[4][1].name, 'white_check_mark');
+  assert.deepEqual(calls[4][1], { channel: CHANNEL, timestamp: '2.1', name: 'eyes' }, '👀를 지우고');
+  assert.equal(calls[5][1].name, 'white_check_mark', '✅로 바꾼다');
   assert.ok(!fs.existsSync(path.join(routine, 'runs', '.run.lock')), '처리 뒤 잠금을 푼다');
   assert.ok(fs.existsSync(path.join(dataDir, 'done', `${CHANNEL}-2.1.json`)));
   assert.equal(fs.readdirSync(path.join(dataDir, 'queue')).length, 0);
@@ -72,7 +73,8 @@ test('반영하지 못했다고 답하거나 작업이 실패하면 ⚠️를 �
     await receiver.accept(reply('3.1'));
     await receiver.processQueue();
     assert.equal(calls.at(-1)[1].name, 'warning');
-    assert.ok(calls.at(-2)[1].text.startsWith(`<@${USER}>\n${FAIL_PREFIX}`));
+    assert.equal(calls.at(-2)[0], 'reactions.remove');
+    assert.ok(calls.at(-3)[1].text.startsWith(`<@${USER}>\n${FAIL_PREFIX}`));
   }
 });
 
@@ -100,8 +102,8 @@ test('처리 중 멈춘 피드백은 다시 실행하지 않고 ⚠️로 알리
   await receiver.recover();
   assert.ok(!fs.existsSync(path.join(routine, 'runs', '.run.lock')));
   assert.equal(resumes.length, 0);
-  assert.deepEqual(calls.map(([method]) => method), ['chat.delete', 'chat.postMessage', 'reactions.add']);
-  assert.equal(calls[2][1].name, 'warning');
+  assert.deepEqual(calls.map(([method]) => method), ['chat.delete', 'chat.postMessage', 'reactions.remove', 'reactions.add']);
+  assert.equal(calls[3][1].name, 'warning');
   assert.ok(fs.existsSync(path.join(dataDir, 'done', `${CHANNEL}-5.1.json`)));
 });
 
