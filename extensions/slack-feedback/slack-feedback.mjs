@@ -20,7 +20,7 @@ const CLI = path.join(EXT_DIR, 'bin', 'slack-feedback');
 const KEYCHAIN_SERVICE = 'AAC Slack 피드백';
 const REDIRECT_PORT = 53682;
 const REDIRECT_URI = `http://localhost:${REDIRECT_PORT}/callback`;
-const USER_SCOPES = ['im:history', 'reactions:write', 'chat:write'];
+const USER_SCOPES = ['im:history', 'channels:history', 'groups:history', 'mpim:history', 'reactions:write', 'chat:write'];
 const LOCK_MARK = 'aac-slack-feedback';
 const BLOCK_START = '<!-- aac-slack-feedback:start -->';
 const BLOCK_END = '<!-- aac-slack-feedback:end -->';
@@ -34,7 +34,7 @@ export const MANIFEST = {
   },
   oauth_config: { redirect_urls: [REDIRECT_URI], scopes: { user: USER_SCOPES } },
   settings: {
-    event_subscriptions: { user_events: ['message.im'] },
+    event_subscriptions: { user_events: ['message.im', 'message.channels', 'message.groups', 'message.mpim'] },
     socket_mode_enabled: true,
     org_deploy_enabled: false,
     token_rotation_enabled: false,
@@ -419,11 +419,15 @@ async function setup() {
     await slackApi(appToken, 'apps.connections.open', {}, true);
     console.log('   앱 토큰을 확인했습니다.\n');
 
-    console.log('5. 브라우저에서 권한 승인 화면을 엽니다.');
-    console.log('   알림을 보내는 Slack 계정으로 로그인된 상태인지 확인하고 허용을 누르세요.');
+    // 승인한 계정이 곧 수신 계정이므로, 기본 브라우저가 아니라 알림 계정이 로그인된 브라우저에서 열게 한다.
     const state = crypto.randomBytes(16).toString('hex');
     const codePromise = waitForCode(state);
-    open('https://slack.com/oauth/v2/authorize?' + new URLSearchParams({ client_id: clientId, user_scope: USER_SCOPES.join(','), redirect_uri: REDIRECT_URI, state }));
+    const authorizeUrl = 'https://slack.com/oauth/v2/authorize?' + new URLSearchParams({ client_id: clientId, user_scope: USER_SCOPES.join(','), redirect_uri: REDIRECT_URI, state });
+    try { execFileSync('/usr/bin/pbcopy', { input: authorizeUrl }); } catch {}
+    console.log('5. 권한 승인 주소를 클립보드에 복사했습니다.');
+    console.log('   알림을 보내는 Slack 계정으로 로그인된 브라우저의 주소창에 붙여넣고 허용을 누르세요.');
+    console.log('   이 맥의 브라우저여야 승인 결과를 받을 수 있습니다. 10분 안에 승인하세요.\n');
+    console.log('   ' + authorizeUrl + '\n');
     const code = await codePromise;
     const access = await slackApi(null, 'oauth.v2.access', { client_id: clientId, client_secret: clientSecret, code, redirect_uri: REDIRECT_URI }, true);
     const userToken = access.authed_user?.access_token;
