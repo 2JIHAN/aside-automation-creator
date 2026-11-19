@@ -285,7 +285,7 @@ function configFile(dataDir = DATA_DIR) { return path.join(dataDir, 'config.json
 
 async function run() {
   const file = configFile();
-  if (!readJson(file)) throw new Error('먼저 setup을 실행하세요.');
+  if (!readJson(file)?.slackUserId) throw new Error('먼저 setup을 실행하세요.');
   const appToken = keychainGet('app-token');
   const userToken = keychainGet('user-token');
   const getConfig = () => readJson(file);
@@ -307,8 +307,8 @@ export function connect(routineArg, stepArg, dataDir = DATA_DIR) {
   const step = fs.realpathSync(stepArg);
   if (!step.startsWith(routine + path.sep) || !step.endsWith('.md')) throw new Error('단계 파일은 자동화 폴더 안의 .md 파일이어야 합니다.');
   if (!fs.existsSync(path.join(routine, 'run.sh'))) throw new Error('AAC 자동화 폴더가 아닙니다. run.sh가 없습니다.');
-  const config = readJson(configFile(dataDir));
-  if (!config) throw new Error('먼저 setup을 실행하세요.');
+  // setup 전에도 연결해 둘 수 있다. setup은 기존 연결 목록을 유지한다.
+  const config = readJson(configFile(dataDir)) || {};
   const text = fs.readFileSync(step, 'utf8');
   if (!text.includes(BLOCK_START)) {
     const block = [
@@ -450,7 +450,7 @@ async function setup() {
 
 function status() {
   const config = readJson(configFile());
-  if (!config) { console.log('설치되지 않았습니다. setup을 실행하세요.'); return; }
+  if (!config?.slackUserId) { console.log('Slack 연결 전입니다. setup을 실행하세요.'); if (config?.routines?.length) console.log('연결된 자동화: ' + config.routines.join(', ')); return; }
   console.log(`Aside 계정: ${config.asideEmail}`);
   console.log(`Slack 계정: ${config.slackUserName} (${config.slackUserId}), 워크스페이스 ${config.teamName}`);
   console.log('연결된 자동화:' + ((config.routines || []).length ? '' : ' 없음'));
