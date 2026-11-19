@@ -152,8 +152,8 @@ export function buildPrompt(job) {
 // 처리할 수 없는 댓글에 보내는 안내. 이유는 "~하여" 꼴로 쓴다.
 export const REASONS = {
   noSession: '해당되는 기록을 찾지 못해',
-  editedAfterStart: '수정 전 내용으로 이미 처리를 시작하여',
-  unsupported: '지원하지 않는 메시지 형식이어서',
+  editedAfterStart: '수정 전 내용으로 이미 시작하여',
+  unsupported: '지원하지 않는 메시지 형식으로',
   receiverError: '수신기 오류가 발생하여',
   sessionFailed: 'Aside 작업이 실패하여',
   noAnswer: 'Aside 작업이 결과를 남기지 않아',

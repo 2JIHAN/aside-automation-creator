@@ -95,7 +95,7 @@ test('처리 시작 전 수정은 대기열에 반영하고, 시작 후 수정�
   calls.length = 0;
   assert.equal(await receiver.accept(edit('4.1', '다른 내용')), 'edited-after-start');
   assert.ok(fs.existsSync(path.join(dataDir, 'dump', `${CHANNEL}-4.1.edited-after-start.json`)));
-  assert.equal(calls[0][1].text, `<@${USER}>\n죄송합니다. 수정 전 내용으로 이미 처리를 시작하여 처리할 수 없습니다.`);
+  assert.equal(calls[0][1].text, `<@${USER}>\n죄송합니다. 수정 전 내용으로 이미 시작하여 처리할 수 없습니다.`);
 });
 
 test('처리 시작 전 삭제는 대기열에서 빼고, 시작 후 삭제는 기록만 하며 안내하지 않는다', async () => {
@@ -114,7 +114,7 @@ test('처리 시작 전 삭제는 대기열에서 빼고, 시작 후 삭제는 �
 test('보낸 세션을 아는 알림 스레드의 지원하지 않는 메시지는 안내한다', async () => {
   const { receiver, calls } = setup();
   assert.equal(await receiver.accept(reply('6.1', { subtype: 'me_message' })), 'unsupported');
-  assert.equal(calls[0][1].text, `<@${USER}>\n죄송합니다. 지원하지 않는 메시지 형식이어서 처리할 수 없습니다.`);
+  assert.equal(calls[0][1].text, `<@${USER}>\n죄송합니다. 지원하지 않는 메시지 형식으로 처리할 수 없습니다.`);
 });
 
 test('반영에 성공하면 답변중 댓글을 지우고 작성자를 태그한 요약과 함께 👀를 ✅로 바꾼다', async () => {
