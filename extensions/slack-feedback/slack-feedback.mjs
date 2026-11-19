@@ -136,7 +136,6 @@ export function buildPrompt(job) {
     'Slack 스레드로 받은 사용자 피드백입니다. 이 세션이 보낸 알림에 달린 댓글입니다.',
     `자동화 폴더: ${job.routine}`,
     `원본 알림: 채널 ${job.channel}, 메시지 ${job.threadTs}`,
-    `작성자 Slack ID: ${job.user}`,
     '',
     '피드백:',
     job.text,

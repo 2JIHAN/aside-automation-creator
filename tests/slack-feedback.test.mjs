@@ -55,6 +55,7 @@ test('반영에 성공하면 답변중 댓글을 지우고 작성자를 태그�
   assert.ok(resumes[0].lock, '반영 중에는 자동화 실행 잠금을 잡는다');
   assert.match(resumes[0].prompt, /최연우 해결했으니 빼줘/);
   assert.ok(resumes[0].prompt.includes(routine));
+  assert.ok(!resumes[0].prompt.includes(USER), '태그는 수신기가 붙이므로 작성자 ID는 세션에 넘기지 않는다');
   assert.deepEqual(calls.map(([method]) => method), ['reactions.add', 'chat.postMessage', 'chat.delete', 'chat.postMessage', 'reactions.add']);
   assert.deepEqual(calls[1][1], { channel: CHANNEL, thread_ts: ALERT, text: PLACEHOLDER });
   assert.deepEqual(calls[2][1], { channel: CHANNEL, ts: '9.1' });
