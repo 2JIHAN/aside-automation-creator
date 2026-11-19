@@ -139,6 +139,7 @@ export function buildPrompt(job) {
     '',
     '피드백:',
     job.text,
+    ...(job.files?.length ? ['', '첨부 파일 (내용이 필요하면 Slack에서 열어 확인하세요):', ...job.files.map(file => `- ${file.name}: ${file.url}`)] : []),
     '',
     '이 자동화의 지침과 허용 범위 안에서 피드백을 반영하세요. 다음 실행이 읽는 기록에도 반영해야 하면 함께 고치세요.',
     '허용 범위를 넘거나 사람이 판단해야 하는 내용은 반영하지 말고 그 이유를 답하세요.',
@@ -148,9 +149,44 @@ export function buildPrompt(job) {
   ].join('\n');
 }
 
+// 처리할 수 없는 댓글에 보내는 안내. 이유는 "~하여" 꼴로 쓴다.
+export const REASONS = {
+  noSession: '해당되는 기록을 찾지 못해',
+  editedAfterStart: '수정 전 내용으로 이미 처리를 시작하여',
+  unsupported: '지원하지 않는 메시지 형식이어서',
+  receiverError: '수신기 오류가 발생하여',
+  sessionFailed: 'Aside 작업이 실패하여',
+  noAnswer: 'Aside 작업이 결과를 남기지 않아',
+};
+export const notice = reason => `죄송합니다. ${reason} 처리할 수 없습니다.`;
+const INTERRUPTED = '죄송합니다. 처리 중에 수신기가 멈춰 반영 여부를 확인할 수 없습니다. 자동화 기록을 직접 확인해 주세요.';
+
+// Slack 메시지 이벤트를 분기에 필요한 값으로 정리한다. 수정과 삭제는 원래 댓글 기준으로 본다.
+export function describe(event) {
+  if (event?.type !== 'message') return null;
+  const files = list => (list || []).map(file => ({ name: file.name || file.title || '파일', url: file.permalink }));
+  if (event.subtype === 'message_changed') {
+    const message = event.message || {};
+    return {
+      kind: 'edit', channel: event.channel, ts: message.ts, threadTs: message.thread_ts, user: message.user, botId: message.bot_id,
+      text: message.text || '', files: files(message.files), textChanged: (message.text || '') !== (event.previous_message?.text || ''),
+    };
+  }
+  if (event.subtype === 'message_deleted') {
+    const before = event.previous_message || {};
+    return { kind: 'delete', channel: event.channel, ts: event.deleted_ts, threadTs: before.thread_ts, user: before.user, botId: before.bot_id };
+  }
+  const supported = !event.subtype || ['thread_broadcast', 'file_share'].includes(event.subtype);
+  return {
+    kind: supported ? 'reply' : 'other', channel: event.channel, ts: event.ts, threadTs: event.thread_ts,
+    parentUser: event.parent_user_id, user: event.user, botId: event.bot_id, text: event.text || '', files: files(event.files),
+  };
+}
+
 export function makeReceiver({ getConfig, dataDir, api, resume }) {
   const queueDir = path.join(dataDir, 'queue');
   const doneDir = path.join(dataDir, 'done');
+  const dumpDir = path.join(dataDir, 'dump');
   let running = false;
   let again = false;
 
@@ -162,10 +198,23 @@ export function makeReceiver({ getConfig, dataDir, api, resume }) {
     return null;
   }
 
+  // 같은 댓글이 대기열, 처리 완료, 덤프통 중 어디에 있는지 본다.
+  function stateOf(message) {
+    const id = `${message.channel}-${message.ts}`;
+    const queued = readJson(path.join(queueDir, id + '.json'));
+    const done = fs.existsSync(path.join(doneDir, id + '.json'));
+    const dumped = fs.existsSync(path.join(dumpDir, id + '.json'));
+    return { id, queued, started: Boolean(queued?.startedAt) || done, known: Boolean(queued) || done || dumped };
+  }
+
   async function react(channel, ts, name) {
     try { await api('reactions.add', { channel, timestamp: ts, name }); } catch (error) {
       if (error.slackError !== 'already_reacted') log('리액션 실패', name, error.message);
     }
+  }
+
+  async function post(channel, threadTs, user, text) {
+    try { await api('chat.postMessage', { channel, thread_ts: threadTs, text: `<@${user}>\n${text}` }); } catch (error) { log('댓글 실패', error.message); }
   }
 
   function moveToDone(file, job) {
@@ -174,10 +223,8 @@ export function makeReceiver({ getConfig, dataDir, api, resume }) {
   }
 
   async function reply(job, ok, summary) {
-    try {
-      if (job.placeholderTs) await api('chat.delete', { channel: job.channel, ts: job.placeholderTs }).catch(error => log('답변중 댓글 삭제 실패', error.message));
-      await api('chat.postMessage', { channel: job.channel, thread_ts: job.threadTs, text: `<@${job.user}>\n${summary}` });
-    } catch (error) { log('결과 댓글 실패', job.id, error.message); }
+    if (job.placeholderTs) await api('chat.delete', { channel: job.channel, ts: job.placeholderTs }).catch(error => log('답변중 댓글 삭제 실패', error.message));
+    await post(job.channel, job.threadTs, job.user, summary);
     // 진행 표시는 하나만 남도록 👀를 결과 이모지로 바꾼다.
     try { await api('reactions.remove', { channel: job.channel, timestamp: job.ts, name: 'eyes' }); } catch (error) {
       if (error.slackError !== 'no_reaction') log('리액션 삭제 실패', error.message);
@@ -185,40 +232,85 @@ export function makeReceiver({ getConfig, dataDir, api, resume }) {
     await react(job.channel, job.ts, ok ? 'white_check_mark' : 'warning');
   }
 
+  // 덤프통은 보낸 세션을 아는 알림이나 더일이 글의 스레드에서 처리하지 못한 일만 담는다.
+  async function dump(message, reason, noticeReason) {
+    const name = ['no-session', 'unsupported'].includes(reason) ? `${message.channel}-${message.ts}` : `${message.channel}-${message.ts}.${reason}`;
+    writeJson(path.join(dumpDir, name + '.json'), { id: name, reason, ...message, dumpedAt: new Date().toISOString() });
+    if (noticeReason) await post(message.channel, message.threadTs, message.user, notice(noticeReason));
+    log('덤프통', name, reason);
+  }
+
   // 대기열에 저장한 뒤에만 👀를 달아, 받은 것처럼 보이고 사라지는 댓글이 없게 한다.
-  async function accept(event) {
-    if (event?.type !== 'message' || event.subtype || event.bot_id) return 'ignored';
-    if (!event.thread_ts || event.thread_ts === event.ts) return 'ignored';
-    if (event.user === getConfig().slackUserId) return 'ignored';
-    const link = findLink(event.channel, event.thread_ts);
-    if (!link) return 'ignored';
-    const id = `${event.channel}-${event.ts}`;
-    if (fs.existsSync(path.join(queueDir, id + '.json')) || fs.existsSync(path.join(doneDir, id + '.json'))) return 'duplicate';
+  async function enqueue(message) {
+    const link = findLink(message.channel, message.threadTs);
+    const { id } = stateOf(message);
     writeJson(path.join(queueDir, id + '.json'), {
-      id, routine: link.routine, session: link.session, channel: event.channel,
-      threadTs: event.thread_ts, ts: event.ts, user: event.user, text: event.text || '', receivedAt: new Date().toISOString(),
+      id, routine: link.routine, session: link.session, channel: message.channel, threadTs: message.threadTs,
+      ts: message.ts, user: message.user, text: message.text, files: message.files, receivedAt: new Date().toISOString(),
     });
-    await react(event.channel, event.ts, 'eyes');
+    await react(message.channel, message.ts, 'eyes');
     log('피드백 접수', id);
-    return 'queued';
+  }
+
+  function updateQueued(message) {
+    const { id, queued } = stateOf(message);
+    writeJson(path.join(queueDir, id + '.json'), { ...queued, text: message.text, files: message.files });
+    log('피드백 수정 반영', id);
+  }
+
+  async function cancelQueued(message) {
+    const { id } = stateOf(message);
+    fs.rmSync(path.join(queueDir, id + '.json'), { force: true });
+    await dump(message, 'deleted-before-start');
+  }
+
+  const isReply = message => Boolean(message.threadTs) && message.threadTs !== message.ts;
+  const linked = message => isReply(message) && Boolean(findLink(message.channel, message.threadTs));
+
+  // 위에서부터 검사해 처음 맞는 분기 하나만 처리한다. 어디에도 맞지 않으면 아무것도 하지 않는다.
+  const rules = [
+    { name: 'self-or-bot', match: m => m.user === getConfig().slackUserId || Boolean(m.botId) },
+    { name: 'duplicate', match: m => m.kind === 'reply' && stateOf(m).known },
+    { name: 'no-session', match: m => m.kind === 'reply' && isReply(m) && m.parentUser === getConfig().slackUserId && !linked(m),
+      handle: m => dump(m, 'no-session', REASONS.noSession) },
+    { name: 'queued', match: m => m.kind === 'reply' && linked(m), handle: enqueue },
+    { name: 'edited-before-start', match: m => m.kind === 'edit' && m.textChanged && Boolean(stateOf(m).queued) && !stateOf(m).started, handle: updateQueued },
+    { name: 'edited-after-start', match: m => m.kind === 'edit' && m.textChanged && stateOf(m).started,
+      handle: m => dump(m, 'edited-after-start', REASONS.editedAfterStart) },
+    { name: 'deleted-before-start', match: m => m.kind === 'delete' && Boolean(stateOf(m).queued) && !stateOf(m).started, handle: cancelQueued },
+    { name: 'deleted-after-start', match: m => m.kind === 'delete' && stateOf(m).started, handle: m => dump(m, 'deleted-after-start') },
+    { name: 'unsupported', match: m => m.kind === 'other' && linked(m), handle: m => dump(m, 'unsupported', REASONS.unsupported) },
+  ];
+
+  async function accept(event) {
+    const message = describe(event);
+    if (!message) return 'ignored';
+    const rule = rules.find(item => item.match(message));
+    if (!rule) return 'ignored';
+    if (rule.handle) await rule.handle(message);
+    return rule.name;
   }
 
   async function runJob(file, job) {
     const lock = acquireLock(job.routine);
     if (!lock) return;
     try {
+      // 처리 시작을 먼저 기록해야 그 사이에 들어온 수정이 반영된 것처럼 보이지 않는다.
       job.startedAt = new Date().toISOString();
+      writeJson(file, job);
+      await react(job.channel, job.ts, 'eyes');
       job.placeholderTs = (await api('chat.postMessage', { channel: job.channel, thread_ts: job.threadTs, text: PLACEHOLDER })).ts;
       writeJson(file, job);
       let result;
       try { result = await resume(job.session, buildPrompt(job)); } catch (error) { result = { outcome: 'failed', error: error.message }; }
       const answer = (result.answer || '').trim();
       const ok = result.outcome === 'completed' && Boolean(answer) && !answer.startsWith(FAIL_PREFIX);
-      await reply(job, ok, answer || `${FAIL_PREFIX}. ${result.error || 'Aside 작업이 결과를 남기지 않았습니다.'}`);
+      if (result.error) log('Aside 작업 오류', job.id, result.error);
+      await reply(job, ok, answer || notice(result.outcome === 'completed' ? REASONS.noAnswer : REASONS.sessionFailed));
       job.result = { ok, outcome: result.outcome };
     } catch (error) {
       log('피드백 처리 실패', job.id, error.message);
-      await reply(job, false, `${FAIL_PREFIX}. 수신기 오류로 처리를 마치지 못했습니다.`);
+      await reply(job, false, notice(REASONS.receiverError));
       job.result = { ok: false, error: error.message };
     } finally { releaseLock(lock); }
     job.finishedAt = new Date().toISOString();
@@ -251,7 +343,7 @@ export function makeReceiver({ getConfig, dataDir, api, resume }) {
       const file = path.join(queueDir, name);
       const job = readJson(file);
       if (!job?.startedAt) continue;
-      await reply(job, false, `${FAIL_PREFIX}. 수신기가 처리 중에 멈춰 결과를 확인하지 못했습니다. 자동화 기록을 직접 확인해 주세요.`);
+      await reply(job, false, INTERRUPTED);
       job.result = { ok: false, error: 'interrupted' };
       job.finishedAt = new Date().toISOString();
       moveToDone(file, job);
@@ -475,8 +567,42 @@ function status() {
   } catch {}
   console.log(`수신기 상태: ${state}`);
   const count = dir => fs.existsSync(dir) ? fs.readdirSync(dir).filter(name => name.endsWith('.json')).length : 0;
-  console.log(`대기 중 ${count(path.join(DATA_DIR, 'queue'))}건, 처리 완료 ${count(path.join(DATA_DIR, 'done'))}건`);
+  console.log(`대기 중 ${count(path.join(DATA_DIR, 'queue'))}건, 처리 완료 ${count(path.join(DATA_DIR, 'done'))}건, 덤프통 ${count(path.join(DATA_DIR, 'dump'))}건`);
   console.log(`로그: ${LOG_FILE}`);
+}
+
+const DUMP_LABELS = {
+  'no-session': '보낸 세션 기록 없음',
+  'edited-after-start': '처리 시작 후 수정',
+  'deleted-before-start': '처리 시작 전 삭제',
+  'deleted-after-start': '처리 시작 후 삭제',
+  unsupported: '지원하지 않는 형식',
+};
+
+function showDump() {
+  const dir = path.join(DATA_DIR, 'dump');
+  const items = fs.existsSync(dir) ? fs.readdirSync(dir).filter(name => name.endsWith('.json')).map(name => readJson(path.join(dir, name))) : [];
+  if (!items.length) { console.log('덤프통이 비어 있습니다.'); return; }
+  for (const item of items.sort((a, b) => a.dumpedAt.localeCompare(b.dumpedAt))) {
+    console.log(`${item.dumpedAt}  ${DUMP_LABELS[item.reason] || item.reason}  ${item.id}`);
+    if (item.text) console.log('  ' + item.text.replace(/\s+/g, ' ').slice(0, 80));
+  }
+}
+
+// 나중에 연결 기록을 만든 댓글을 다시 대기열에 넣는다. 수신기가 30초 안에 처리한다.
+export function retry(id, dataDir = DATA_DIR) {
+  const file = path.join(dataDir, 'dump', path.basename(id) + '.json');
+  const item = readJson(file);
+  if (item?.reason !== 'no-session') throw new Error('보낸 세션 기록이 없어 덤프통에 간 댓글만 다시 처리할 수 있습니다.');
+  const config = readJson(configFile(dataDir)) || {};
+  const routine = (config.routines || []).find(item2 => fs.existsSync(path.join(item2, 'slack-feedback', 'links', `${item.channel}-${item.threadTs}.json`)));
+  if (!routine) throw new Error('아직 이 알림의 연결 기록이 없습니다.');
+  const link = readJson(path.join(routine, 'slack-feedback', 'links', `${item.channel}-${item.threadTs}.json`));
+  writeJson(path.join(dataDir, 'queue', item.id + '.json'), {
+    id: item.id, routine, session: link.session, channel: item.channel, threadTs: item.threadTs,
+    ts: item.ts, user: item.user, text: item.text, files: item.files, receivedAt: new Date().toISOString(),
+  });
+  fs.rmSync(file);
 }
 
 function uninstall(purge) {
@@ -496,17 +622,20 @@ const USAGE = `사용법:
   slack-feedback connect <자동화 폴더> <단계.md>   자동화의 알림 단계에 피드백 연결
   slack-feedback disconnect <자동화 폴더> <단계.md> 연결 해제
   slack-feedback status                        설치 상태 확인
+  slack-feedback dump                          처리하지 못한 댓글 보기
+  slack-feedback retry <ID>                    연결 기록을 만든 뒤 덤프통의 댓글 다시 처리
   slack-feedback uninstall [--purge]           수신기 제거, --purge는 설정과 토큰까지 삭제
   slack-feedback run                           수신기 실행 (백그라운드 등록이 사용)`;
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [command, ...args] = process.argv.slice(2);
   const commands = {
-    setup, run, status,
+    setup, run, status, dump: showDump,
+    retry: () => { retry(args[0]); console.log('다시 대기열에 넣었습니다. 수신기가 30초 안에 처리합니다.'); },
     connect: () => { const result = connect(args[0], args[1]); console.log(`연결했습니다: ${result.step}`); },
     disconnect: () => { disconnect(args[0], args[1]); console.log('연결을 해제했습니다.'); },
     uninstall: () => uninstall(args.includes('--purge')),
   };
-  if (!commands[command] || (['connect', 'disconnect'].includes(command) && args.length !== 2)) { console.log(USAGE); process.exit(2); }
+  if (!commands[command] || (['connect', 'disconnect'].includes(command) && args.length !== 2) || (command === 'retry' && args.length !== 1)) { console.log(USAGE); process.exit(2); }
   Promise.resolve(commands[command]()).catch(error => { console.error('오류: ' + error.message); process.exit(1); });
 }
