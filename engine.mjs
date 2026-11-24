@@ -33,13 +33,26 @@ function main() {
     state: { ...flow.initialState },
     turns: [],
   };
-  const folderName = run.startedAt.replace(/[:.]/g, "-") + "-" + process.pid;
+  // 실행 폴더 이름은 로컬 시각과 흐름 이름이다. 같은 폴더에서 여러 흐름을 돌려도 흐름별 지난 실행을 이름으로 거를 수 있다.
+  const started = new Date(run.startedAt);
+  const two = (n) => String(n).padStart(2, "0");
+  const stamp = `${started.getFullYear()}${two(started.getMonth() + 1)}${two(started.getDate())}${two(started.getHours())}${two(started.getMinutes())}${two(started.getSeconds())}`;
+  const folderName = `${stamp}-${path.basename(flowFile, ".json")}`;
   const runsRoot = path.join(root, "runs");
   if (fs.existsSync(runsRoot) && fs.lstatSync(runsRoot).isSymbolicLink()) {
     throw Error("실행 기록 폴더의 심볼릭 링크를 따라가지 않습니다.");
   }
-  run.runDir = path.join(runsRoot, folderName);
-  fs.mkdirSync(run.runDir, { recursive: true });
+  fs.mkdirSync(runsRoot, { recursive: true });
+  // 같은 초에 같은 흐름이 다시 시작되면 기존 기록을 덮어쓰지 않고 번호를 붙인다.
+  for (let n = 1; !run.runDir; n++) {
+    const candidate = path.join(runsRoot, n === 1 ? folderName : `${folderName}-${n}`);
+    try {
+      fs.mkdirSync(candidate);
+      run.runDir = candidate;
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+    }
+  }
 
   let stepId = flow.startStep;
   let step = flow.steps[stepId];

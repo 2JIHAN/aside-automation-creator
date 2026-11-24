@@ -241,3 +241,17 @@ test('후처리도 실패하면 최초 CLI 오류와 실패 단계를 보존함'
   assert.match(run.stop.detail,/Aside 실행 실패/);assert.match(run.stop.detail,/격리 속성 정리 실패: exit 17/);
   assert.deepEqual(run.state,initialState);
 });
+
+test('실행 폴더 이름은 로컬 시각과 흐름 이름이고, 같은 초의 재실행은 번호를 붙인다', () => {
+  const f = fixture(success());
+  const dirs = [];
+  for (let i = 0; i < 2; i++) {
+    fs.rmSync(f.calls, { force: true });
+    const out = spawnSync(process.execPath, [f.engine, 'u1', f.routine], { env: { ...f.env, TZ: 'Asia/Seoul' }, encoding: 'utf8' });
+    assert.equal(out.status, 0, out.stderr);
+    dirs.push(path.basename(lines(out.stdout, 'ENGINE_RESULT=')[0].runDir));
+  }
+  assert.match(dirs[0], /^\d{14}-flow$/);
+  assert.notEqual(dirs[0], dirs[1]);
+  assert.match(dirs[1], /^\d{14}-flow(-2)?$/);
+});
