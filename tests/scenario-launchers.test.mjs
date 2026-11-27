@@ -5,7 +5,6 @@ import path from 'node:path';
 import {spawnSync, execFileSync} from 'node:child_process';
 import {fixture, root, success, lines, readCalls} from './engine/test-helpers.mjs';
 
-const pwsh=['pwsh','powershell.exe'].find(exe=>spawnSync(exe,['-NoProfile','-NonInteractive','-Command','exit 0']).status===0);
 const cleaner=process.env.ASIDE_CLEAR_QUARANTINE || path.join(process.env.HOME || '', '.aside/u/0/skills/user/quarantine-free-files/scripts/clear-quarantine.sh');
 function launcher(type, extension, values=success()) {
   const f=fixture(values);
@@ -19,14 +18,14 @@ function launcher(type, extension, values=success()) {
     if(attrs().includes('com.apple.quarantine')) execFileSync('/usr/bin/xattr',['-d','com.apple.quarantine',runner]);
     assert.ok(!attrs().includes('com.apple.quarantine'));
   }
-  f.invoke=(args=['selected'])=>spawnSync(extension==='sh'?'/bin/sh':pwsh,extension==='sh'?[runner,...args]:['-NoProfile','-NonInteractive','-File',runner,...args],{env:{...f.env,ASIDE_NODE_PATH:process.execPath,ASIDE_AUTOMATION_CREATOR_REPO:f.dir},encoding:'utf8',timeout:20000});
-  // sh 실행기는 엔진 출력을 정리해 ENGINE_SUMMARY로, ps1 실행기는 엔진의 ENGINE_RESULT를 그대로 출력한다.
-  f.result=out=>lines(out.stdout,extension==='sh'?'ENGINE_SUMMARY=':'ENGINE_RESULT=')[0];
+  f.invoke=(args=['selected'])=>spawnSync('/bin/sh',[runner,...args],{env:{...f.env,ASIDE_NODE_PATH:process.execPath,ASIDE_AUTOMATION_CREATOR_REPO:f.dir},encoding:'utf8',timeout:20000});
+  // 실행기는 엔진 출력을 정리해 ENGINE_SUMMARY로 출력한다.
+  f.result=out=>lines(out.stdout,'ENGINE_SUMMARY=')[0];
   return f;
 }
 
-for(const type of ['basic','browser-monitor']) for(const extension of ['sh','ps1']) {
-  const options={skip:process.platform==='win32'?'POSIX mock CLI; Windows native fixture covers Windows':extension==='ps1'&&!pwsh?'PowerShell unavailable':false};
+for(const type of ['basic','browser-monitor']) for(const extension of ['sh']) {
+  const options={};
   test(`${type} ${extension}: 선택한 흐름으로 실행하고 자기 잠금만 정리`,options,()=>{
     const f=launcher(type,extension);
     const out=f.invoke();

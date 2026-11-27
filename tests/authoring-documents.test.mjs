@@ -53,7 +53,7 @@ test('basic은 처리, 알림, 정리 흐름만 두고 브라우저 정리를 �
   const flow = JSON.parse(fs.readFileSync(path.join(basic, 'workflow/flows/report.json'), 'utf8'));
   assert.deepEqual(Object.keys(flow.steps), ['work', 'notify', 'finish']);
   assert.doesNotMatch(fs.readFileSync(path.join(basic, 'workflow/steps/finish.md'), 'utf8'), /탭/);
-  for (const file of ['maintenance/install.sh', 'maintenance/install.ps1', 'maintenance/uninstall.sh', 'maintenance/uninstall.ps1']) assert.ok(fs.statSync(path.join(basic, file)).isFile(), file);
+  for (const file of ['maintenance/install.sh', 'maintenance/uninstall.sh']) assert.ok(fs.statSync(path.join(basic, file)).isFile(), file);
 });
 
 test('필수 배경지식 공통 템플릿은 합의한 네 항목을 그대로 제공함',()=>{

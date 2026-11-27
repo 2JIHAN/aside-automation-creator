@@ -7,16 +7,6 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-test('CI discovers both template test suites and validates authoring documents', () => {
-  const workflow = fs.readFileSync(path.join(root, '.github/workflows/windows-release.yml'), 'utf8');
-  assert.ok(workflow.includes('assets/scenarios/*/template/maintenance/tests/*.test.mjs'));
-  assert.ok(workflow.includes('tests/authoring-documents.test.mjs'));
-  assert.ok(workflow.includes('tests/release-content.test.mjs'));
-  assert.equal(workflow.split('tests/scenario-launchers.test.mjs').length - 1, 2);
-  assert.ok(!workflow.includes('assets/template/'));
-  for (const filter of ['SKILL.md', 'references/**', 'assets/scenarios/**']) assert.equal(workflow.split("- '" + filter + "'").length - 1, 2, filter);
-  for (const type of ['basic', 'browser-monitor']) assert.ok(fs.readdirSync(path.join(root, 'assets/scenarios', type, 'template/maintenance/tests')).some(name => name.endsWith('.test.mjs')));
-});
 
 test('all public installer links use the current release page', () => {
   const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
@@ -46,10 +36,4 @@ test('real macOS payload staging excludes Finder metadata and preserves source f
   const run = spawnSync('/bin/bash', ['-c', build.slice(0, boundary) + check, path.join(repo, 'installer/macos/build.sh'), '--build', path.join(base, 'out'), '0.5.0'], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stdout + run.stderr);
   for (const name of metadata) assert.equal(fs.readFileSync(path.join(repo, name), 'utf8'), 'source metadata unchanged');
-});
-
-test('Windows packaging removes metadata only inside the staged payload', () => {
-  const build = fs.readFileSync(path.join(root, 'installer/windows/build.ps1'), 'utf8');
-  assert.ok(build.includes("Get-ChildItem -LiteralPath $Payload -Recurse -Force -File -Filter '.DS_Store'"));
-  assert.ok(build.includes('Remove-Item -LiteralPath $_.FullName -Force'));
 });

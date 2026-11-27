@@ -7,7 +7,7 @@
 ```text
 <scenario>/
 ├── README.md                     무엇을 하는지, 실행 명령, 흐름, 기록 위치, 예약
-├── run.sh 또는 run.ps1           ./run.sh <흐름명>
+├── run.sh                        ./run.sh <흐름명>
 ├── workflow/
 │   ├── context.md                필수 배경지식 (흐름마다 대상이 다르면 <대상>-context.md)
 │   ├── flows/<흐름명>.json        단계 연결과 종료 조건
