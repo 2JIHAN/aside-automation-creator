@@ -44,9 +44,8 @@ console.log('상태: 완료');
   chmodSync(cli, 0o755);
   put(join(scenario, 'workflow/context.md'), 'fixture only');
   put(join(scenario, 'workflow/단계.md'), 'fixture only');
-  put(join(scenario, 'workflow/mode.json'), JSON.stringify({mode:'selected',flows:{selected:'workflow/flows/selected.json'}}));
   put(join(scenario, 'workflow/flows/selected.json'), JSON.stringify({ contextFile: 'workflow/context.md', startStep: 'work', initialState: { 현재턴결과: '미실행' }, steps: { work: { instructionFile: 'workflow/단계.md', next: [{ when: { 현재턴결과: '완료' }, finishWithStatus: 'success' }] } } }));
-  const run = (extra = {}, args = []) => {
+  const run = (extra = {}, args = ['selected']) => {
     clean(root);
     return spawnSync(pwsh, ['-NoProfile', '-NonInteractive', '-File', runner, ...args], { encoding: 'utf8', timeout: 20000, cwd: root,
       env: { ...process.env, ASIDE_NODE_PATH: process.execPath, ASIDE_CLI_PATH: cli, ASIDE_AUTOMATION_CREATOR_REPO: repo,

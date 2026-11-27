@@ -58,7 +58,7 @@ aside-automation-creator로 ~하는 일을 자동화하려고 해.
 ```
 
 
-에이전트가 작업 지침과 실행 파일을 기본적으로 `~/aside-automations/작업명/`에 저장합니다. 개발과 운영 흐름은 `workflow/flows/`에 나누고 `workflow/mode.json`으로 선택합니다. 기본 `operational`은 허용된 실제 업무를 수행합니다. 기존 절차를 살펴보거나 수정할 때 `dev`를 선택합니다. 개발 흐름의 기본 예제는 작업계획서만 작성합니다. 예약 시간과 알림 대상, 자동으로 처리해도 되는 범위는 업무에 맞게 정해줍니다.
+에이전트가 작업 지침과 실행 파일을 기본적으로 `~/aside-automations/작업명/`에 저장합니다. 실행 목적마다 `workflow/flows/<흐름명>.json`을 두고 `./run.sh <흐름명>`으로 골라 실행합니다. 테스트 발송처럼 동작이 다른 실행도 별도 흐름으로 둡니다. 예약 시간과 알림 대상, 자동으로 처리해도 되는 범위는 업무에 맞게 정해줍니다.
 
 ## 수동 설치
 
@@ -111,9 +111,9 @@ Unblock-File -LiteralPath $installer
 자동화를 만든 폴더에서 실행합니다.
 
 ```powershell
-.\run.ps1             # 선택한 흐름 1회 실행. 기본값은 operational
-.\maintenance\install.ps1 -Minute 30  # 매시 30분 예약, 즉시 실행하지 않음
-.\maintenance\uninstall.ps1       # 이 자동화의 예약만 제거
+.\run.ps1 check                                  # check 흐름 1회 실행
+.\maintenance\install.ps1 -Flow check -Minute 30  # check 흐름을 매시 30분 예약, 즉시 실행하지 않음
+.\maintenance\uninstall.ps1 -Flow check           # 이 흐름의 예약만 제거
 ```
 
 예약은 로그인한 사용자의 제한된 권한으로 실행됩니다. Windows에 로그인하고 Aside와 필요한 사이트의 로그인 상태를 유지합니다. 사용자 암호를 저장하거나 SYSTEM 작업으로 등록하지 않습니다. 중복 실행은 건너뜁니다. 예약 분은 PC의 시스템 시간대를 따르며 업무의 TZ 설정과 별개입니다.

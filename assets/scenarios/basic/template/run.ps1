@@ -2,7 +2,9 @@
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
 $OutputEncoding = [Console]::OutputEncoding
-if ($args.Count -ne 0) { throw 'Usage: .\run.ps1 (no arguments)' }
+if ($args.Count -ne 1) { throw 'Usage: .\run.ps1 <flow-name>' }
+$FlowName = [string]$args[0]
+if ($FlowName -cnotmatch '^[a-z0-9-]+$') { throw ('Invalid flow name: ' + $FlowName) }
 $Directory = $PSScriptRoot
 $Repository = if ($env:ASIDE_AUTOMATION_CREATOR_REPO) { $env:ASIDE_AUTOMATION_CREATOR_REPO } else { Join-Path $HOME '.local/share/aside-automation-creator' }
 $Node = $env:ASIDE_NODE_PATH
@@ -23,11 +25,10 @@ if (-not (Test-Path -LiteralPath $Cli -PathType Leaf)) { throw 'Aside CLI not fo
 $env:ASIDE_CLI_PATH = [IO.Path]::GetFullPath($Cli)
 $env:TZ = '__TIMEZONE__'
 Set-Location -LiteralPath $Directory
-$FlowScript = @'
-const fs=require("fs"),path=require("path");const root=fs.realpathSync(process.cwd()),modeFile=path.join(root,"workflow/mode.json");if(!fs.lstatSync(modeFile).isFile())process.exit(1);const m=JSON.parse(fs.readFileSync(modeFile,"utf8"));const f=m.flows&&Object.hasOwn(m.flows,m.mode)&&m.flows[m.mode];if(typeof f!=="string"||!f)process.exit(1);const requested=path.resolve(root,f),real=fs.realpathSync(requested);if(!real.startsWith(root+path.sep)||!fs.lstatSync(requested).isFile())process.exit(1);console.log(f)
-'@
-$Flow = $FlowScript | & $Node - 2>$null
-if ($LASTEXITCODE -ne 0) { throw 'workflow/mode.json does not select a valid scenario flow.' }
+# The flow is workflow/flows/<flow-name>.json inside this folder; symbolic links are not followed.
+$Flow = 'workflow/flows/' + $FlowName + '.json'
+$FlowItem = Get-Item -LiteralPath (Join-Path $Directory $Flow) -Force -ErrorAction SilentlyContinue
+if (-not $FlowItem -or $FlowItem.PSIsContainer -or ($FlowItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw ('Flow file not found: ' + $Flow) }
 
 $LockScript = @'
 const fs=require("fs"),path=require("path");try{const runs=path.join(process.argv[2],"runs");if(fs.existsSync(runs)){if(!fs.lstatSync(runs).isDirectory())throw Error();}else fs.mkdirSync(runs);const lock=path.join(runs,".run.lock");fs.mkdirSync(lock);fs.writeFileSync(path.join(lock,"pid"),process.argv[3],{flag:"wx"});}catch{console.error("Run resources are invalid or another run holds the lock.");process.exit(4);}

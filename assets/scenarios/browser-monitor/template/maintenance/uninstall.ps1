@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param()
+param([Parameter(Mandatory = $true)][ValidatePattern('^[a-z0-9-]+$')][string]$Flow)
 $ErrorActionPreference = 'Stop'
 $Dir = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $Slug = '__AUTOMATION_SLUG__'
@@ -9,12 +9,12 @@ if ($Slug -notmatch '^[a-z0-9]+(?:-[a-z0-9]+)*$' -or $Name -match '__AUTOMATION_
 if (-not $env:USERDOMAIN -or -not $env:USERNAME -or -not $env:SystemRoot) { throw 'Run as the current Windows user.' }
 $UserId = $env:USERDOMAIN + '\' + $env:USERNAME
 $PowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-$TaskName = 'Aside-' + $Slug
+$TaskName = 'Aside-' + $Slug + '-' + $Flow
 $Background = Join-Path $HOME 'background'
 $Marker = '# Managed by aside-automation-creator: ' + $Slug
 $OwnerLine = '# Scenario: ' + $Dir
 $Description = $Marker + "\n" + $OwnerLine
-$LauncherPattern = '^' + [regex]::Escape($Name) + '-hourly-(?:[0-9]|[1-5][0-9])\.ps1$'
+$LauncherPattern = '^' + [regex]::Escape($Name + '-' + $Flow) + '-hourly-(?:[0-9]|[1-5][0-9])\.ps1$'
 
 $BackgroundItem = Get-Item -LiteralPath $Background -Force -ErrorAction SilentlyContinue
 if ($BackgroundItem -and (-not $BackgroundItem.PSIsContainer -or ($BackgroundItem.Attributes -band [IO.FileAttributes]::ReparsePoint))) { throw 'Background must be a regular directory.' }

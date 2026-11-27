@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param([ValidateRange(0, 59)][int]$Minute = 30)
+param([Parameter(Mandatory = $true)][ValidatePattern('^[a-z0-9-]+$')][string]$Flow, [ValidateRange(0, 59)][int]$Minute = 30)
 $ErrorActionPreference = 'Stop'
 $Dir = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $Slug = '__AUTOMATION_SLUG__'
@@ -9,12 +9,12 @@ if ($Slug -notmatch '^[a-z0-9]+(?:-[a-z0-9]+)*$' -or $Name -match '__AUTOMATION_
 if (-not $env:USERDOMAIN -or -not $env:USERNAME -or -not $env:SystemRoot) { throw 'Run as the current Windows user.' }
 $UserId = $env:USERDOMAIN + '\' + $env:USERNAME
 $PowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-$TaskName = 'Aside-' + $Slug
+$TaskName = 'Aside-' + $Slug + '-' + $Flow
 $Background = Join-Path $HOME 'background'
 $Marker = '# Managed by aside-automation-creator: ' + $Slug
 $OwnerLine = '# Scenario: ' + $Dir
 $Description = $Marker + "\n" + $OwnerLine
-$LauncherPattern = '^' + [regex]::Escape($Name) + '-hourly-(?:[0-9]|[1-5][0-9])\.ps1$'
+$LauncherPattern = '^' + [regex]::Escape($Name + '-' + $Flow) + '-hourly-(?:[0-9]|[1-5][0-9])\.ps1$'
 
 $BackgroundItem = Get-Item -LiteralPath $Background -Force -ErrorAction SilentlyContinue
 if ($BackgroundItem -and (-not $BackgroundItem.PSIsContainer -or ($BackgroundItem.Attributes -band [IO.FileAttributes]::ReparsePoint))) { throw 'Background must be a regular directory.' }
@@ -57,6 +57,7 @@ function Resolve-File([string]$Value) {
 }
 function Quote-PS([string]$Value) { return "'" + $Value.Replace("'", "''") + "'" }
 $Run = Resolve-File (Join-Path $Dir 'run.ps1')
+$null = Resolve-File (Join-Path $Dir ('workflow/flows/' + $Flow + '.json'))
 $Repo = $env:ASIDE_AUTOMATION_CREATOR_REPO
 if (-not $Repo) { $Repo = Join-Path $HOME '.local\share\aside-automation-creator' }
 $Repo = (Get-Item -LiteralPath $Repo -ErrorAction Stop).FullName
@@ -72,7 +73,7 @@ if (-not $Cli) { $Cli = Join-Path $env:LOCALAPPDATA 'Aside\CLI\current\aside.exe
 $Cli = Resolve-File $Cli
 $AuthPath = $null
 if ($env:ASIDE_CLI_AUTH_PATH) { $AuthPath = Resolve-File $env:ASIDE_CLI_AUTH_PATH }
-$Launcher = Join-Path $Background ($Name + '-hourly-' + $Minute + '.ps1')
+$Launcher = Join-Path $Background ($Name + '-' + $Flow + '-hourly-' + $Minute + '.ps1')
 $OldTask = Get-ScheduledTask -TaskPath '\' -ErrorAction Stop | Where-Object { $_.TaskName -eq $TaskName }
 $OldLauncher = $null
 if ($OldTask) { $OldLauncher = Assert-OwnedTask $OldTask }
@@ -92,7 +93,7 @@ $Lines = @($Marker, $OwnerLine, '$ErrorActionPreference = ''Stop''',
     ('$env:ASIDE_CLI_PATH = ' + (Quote-PS $Cli)))
 if ($AuthPath) { $Lines += '$env:ASIDE_CLI_AUTH_PATH = ' + (Quote-PS $AuthPath) }
 else { $Lines += 'Remove-Item Env:ASIDE_CLI_AUTH_PATH -ErrorAction SilentlyContinue' }
-$Lines += '& ' + (Quote-PS $Run)
+$Lines += '& ' + (Quote-PS $Run) + ' ' + (Quote-PS $Flow)
 $Lines += 'exit $LASTEXITCODE'
 $null = New-Item -ItemType Directory -Path $Background -Force
 $Previous = $null
@@ -108,4 +109,4 @@ try {
 $Accepted = Get-ScheduledTask -TaskPath '\' -ErrorAction Stop | Where-Object { $_.TaskName -eq $TaskName }
 if (-not $Accepted -or (Assert-OwnedTask $Accepted) -ine $Launcher) { throw 'Scheduled task verification failed.' }
 if ($OldLauncher -and $OldLauncher -ine $Launcher) { Remove-Item -LiteralPath $OldLauncher -Force }
-Write-Output ('Registered ' + $TaskName + ' at minute ' + $Minute + '. First run: ' + $Next.ToString('s') + ' (system time zone). Not run now.')
+Write-Output ('Registered ' + $TaskName + ' (' + $Flow + ') at minute ' + $Minute + '. First run: ' + $Next.ToString('s') + ' (system time zone). Not run now.')

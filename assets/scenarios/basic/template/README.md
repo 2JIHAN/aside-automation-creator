@@ -1,31 +1,32 @@
 # __AUTOMATION_NAME__
 
-지정 폴더의 파일 목록 보고서를 만들고 결과를 알리는 기본 예제입니다. 입력 폴더 바로 아래의 일반 `.txt` 파일만 조회합니다. 본문과 원본은 건드리지 않습니다.
+__WORKFLOW_GOAL__
 
-## 실행 전 설정
+## 실행
 
-`workflow/context.md`의 계정, 입력 폴더, 알림 대상과 방법, 시간대를 확정합니다. 실행기와 설치 파일의 모든 자리표시자도 바꿉니다. 운영 실행 전에 실제 입력 조회, 보고서 생성과 외부 전송 권한을 확인합니다.
+```sh
+./run.sh report                             # 업무 처리, 알림, 임시 자원 정리
+node --test maintenance/tests/*.test.mjs    # 가짜 CLI로 흐름만 검사 (실제 파일 처리와 전송 없음)
+```
 
-## 흐름과 파일
+실행 대상은 인자로 넘긴 `workflow/flows/<흐름명>.json`이다. 인자가 없거나 해당 파일이 없으면 실행하지 않는다. 테스트 발송처럼 동작이 다른 실행은 흐름 파일을 따로 만들어 이름으로 고른다(예: `report-test.json` → `./run.sh report-test`).
 
-`workflow/flows/operational.json`은 `work → notify → cleanup`을 연결합니다. 보고서 작성, 전송과 정리는 성공 기준과 재실행 위험이 달라 나눴습니다. `review`는 실패 원인과 복구 근거만 확인하고 같은 업무로 최대 두 번 복귀합니다. `review-notify`는 같은 검토 지침을 공유하지만 직접 전송하지 않습니다. 이미 보냈거나 전송 여부가 불명확하면 다시 보내지 않습니다.
+실행 계정은 `__ACCOUNT_EMAIL__`이며 시간대는 `__TIMEZONE__`이다. 같은 폴더의 실행은 `runs/.run.lock`으로 겹치지 않게 막는다. Windows에서는 `.\run.ps1 report`를 쓴다.
 
-정상 실행은 `ok`로 끝나고 학습을 생략합니다. 예외, 복구와 후보 시험 때만 `learn`으로 갑니다. 미해결 업무라도 실패 알림과 정리가 끝나면 `handed_off`입니다. 알림 또는 정리 실패는 `incomplete`입니다. `학습불가`는 성공한 업무 결과를 지우지 않습니다. CLI 오류나 잘못된 상태 응답은 엔진이 `stopped`로 기록하며 자동 정리를 보장하지 않으므로 기록을 확인해야 합니다.
+## 지침과 기록
 
-확정된 업무 지식은 담당 스텝이나 참조 자료에 반영하고, 미검증 개선안과 후보 시험은 실행 증거에 남깁니다. 학습의 범위, 사전 검증과 되돌리기 규칙은 `workflow/steps/learn.md`를 따릅니다. 정리는 현재 실행이 만든 것으로 기록한 임시 자원만 대상으로 하며 보고서, 증거와 입력은 보존합니다.
+- **배경지식** — `workflow/context.md`
+- **단계 연결** — `workflow/flows/report.json`
+- **단계 지침** — `workflow/steps/work.md`, `notify.md`, `finish.md`
+- **실행 결과** — `runs/<시각>-<흐름명>/` (`run.json`, `work.md`, `notification.md`, `resources.md`, 턴별 증거)
 
-## 개발과 운영
+`run.json`에는 단계별 상태, 시작·종료 시각, `durationMs`만 남기고 에이전트 응답 전문은 남기지 않는다.
 
-`workflow/mode.json`에서 흐름을 선택합니다. 기본값은 실제 업무를 수행하는 `operational`입니다. 기존 절차를 살펴보거나 수정할 때만 `dev`를 선택합니다. 제공하는 개발 예제는 `dev-plan` 한 턴으로 `work-plan.md`만 작성하며 원본 조회, 업무 처리와 전송은 하지 않습니다. 개발 담당 에이전트가 계획 전문과 실제 검증 결과를 직접 확인합니다. 운영의 기본 선택은 업무별 권한과 예약 등록 승인을 대신하지 않습니다.
+## 예약
 
-## 수동 실행과 예약
+```sh
+./maintenance/install.sh report 30     # 매시 30분에 report 흐름 등록 (즉시 실행하지 않음)
+./maintenance/uninstall.sh report      # 등록 해제 (소스와 실행 기록은 보존)
+```
 
-macOS 또는 Linux에서는 `./run.sh`, Windows에서는 `./run.ps1`을 실행합니다. 실행기는 설치된 공통 엔진을 사용하고 현재 계정 목록에서 이메일이 유일하게 일치하는 계정을 찾습니다.
-
-`maintenance/install.sh`와 `maintenance/install.ps1`은 매시간 지정 분에 실행하는 예약 예시입니다. 시간대와 실행 분을 확인하고 별도 승인 후 설치합니다. 같은 폴더의 `uninstall.sh` 또는 `uninstall.ps1`로 해제합니다. 템플릿 복사나 테스트만으로는 예약이 등록되지 않습니다.
-
-## 모의 검증
-
-`ASIDE_AUTOMATION_CREATOR_REPO=/path/to/aside-automation-creator node --test maintenance/tests/*.test.mjs`로 검사합니다. 실제 공유 엔진을 가짜 CLI와 임시 HOME에서 실행하며 실제 외부 CLI, 사이트, 전송이나 예약을 호출하지 않습니다. 분기, 재확인 제한, 계정 선택과 설치 가드를 검증합니다. 지침의 중복 방지와 소유권 규칙은 정적 검사입니다. 실제 에이전트의 파일 처리, 알림과 정리를 검증한 것은 아닙니다.
-
-학습 허용 여부와 수정 범위는 `workflow/context.md`의 `__LEARNING_POLICY__`에 확정해 둡니다. 허용하지 않거나 미확정이면 학습 단계는 지침과 학습 내용을 바꾸지 않습니다.
+흐름마다 `io.local.routines.__AUTOMATION_SLUG__-<흐름명>` Label과 `~/background/__AUTOMATION_NAME__-<흐름명>-매시<분>분` 실행기를 만든다. 예약 등록은 사용자 승인 뒤에만 한다.

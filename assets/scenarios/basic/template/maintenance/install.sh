@@ -6,12 +6,16 @@ ENGINE_REPO=${ASIDE_AUTOMATION_CREATOR_REPO:-"$HOME/.local/share/aside-automatio
 NODE=${ASIDE_NODE_PATH:-$(command -v node || true)}
 NODE=${NODE:-"$ENGINE_REPO/runtime/node"}
 ASIDE_CLI_PATH=${ASIDE_CLI_PATH:-"$HOME/.local/bin/aside"}
-MINUTE=${1:-30}
+[ "$#" -ge 1 ] && [ "$#" -le 2 ] || { echo '사용법: maintenance/install.sh <흐름명> [실행 분]' >&2; exit 2; }
+FLOW=$1
+case "$FLOW" in ''|*[!a-z0-9-]*) echo "흐름 이름이 올바르지 않습니다: $FLOW" >&2; exit 2 ;; esac
+[ -f "$DIR/workflow/flows/$FLOW.json" ] || { echo "흐름 파일이 없습니다: workflow/flows/$FLOW.json" >&2; exit 2; }
+MINUTE=${2:-30}
 case "$MINUTE" in ''|*[!0-9]*) echo '실행 분은 0-59 정수여야 합니다.' >&2; exit 2 ;; esac
 [ "$MINUTE" -le 59 ] || { echo '실행 분은 0-59여야 합니다.' >&2; exit 2; }
-LABEL=io.local.routines.__AUTOMATION_SLUG__
+LABEL=io.local.routines.__AUTOMATION_SLUG__-$FLOW
 case "$LABEL" in *'__AUTOMATION_'*) echo '템플릿 값을 먼저 확정하세요.' >&2; exit 2 ;; esac
-LAUNCHER="$HOME/background/__AUTOMATION_NAME__-매시${MINUTE}분"
+LAUNCHER="$HOME/background/__AUTOMATION_NAME__-$FLOW-매시${MINUTE}분"
 CONFIG=$("$NODE" - "$DIR" "$MINUTE" "$LABEL" "$LAUNCHER" "$ENGINE_REPO" "$NODE" "$ASIDE_CLI_PATH" "${ASIDE_CLI_AUTH_PATH:-}" <<'JS'
 const [dir, minute, label, launcher, engineRepo, nodePath, cliPath, authPath] = process.argv.slice(2);
 console.log(JSON.stringify({
@@ -43,11 +47,11 @@ elif launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; then
   echo '등록 파일의 소유권을 확인하지 못한 서비스는 변경하지 않습니다.' >&2; exit 1
 fi
 if launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; then launchctl bootout "$DOMAIN/$LABEL"; fi
-"$NODE" - "$DIR" "$LAUNCHER" <<'JS'
+"$NODE" - "$DIR" "$LAUNCHER" "$FLOW" <<'JS'
 const fs = require('fs');
-const [dir, launcher] = process.argv.slice(2);
+const [dir, launcher, flow] = process.argv.slice(2);
 const quoted = "'" + (dir + '/run.sh').replaceAll("'", "'\\''") + "'";
-fs.writeFileSync(launcher, '#!/bin/sh\n# Managed by __AUTOMATION_SLUG__\nexec ' + quoted + ' "$@"\n', { mode: 0o755 });
+fs.writeFileSync(launcher, '#!/bin/sh\n# Managed by __AUTOMATION_SLUG__\nexec ' + quoted + ' ' + flow + '\n', { mode: 0o755 });
 fs.chmodSync(launcher, 0o755);
 JS
 printf '%s\n' "$CONFIG" > "$DEST"
@@ -60,9 +64,9 @@ for FILE in "$LAUNCHER" "$DEST"; do
 done
 if [ "$OLD_LAUNCHER" != "$LAUNCHER" ]; then
   case "$OLD_LAUNCHER" in
-    "$HOME/background/__AUTOMATION_NAME__-매시"*분)
+    "$HOME/background/__AUTOMATION_NAME__-$FLOW-매시"*분)
       if [ ! -L "$OLD_LAUNCHER" ] && [ -f "$OLD_LAUNCHER" ] && grep -Fxq '# Managed by __AUTOMATION_SLUG__' "$OLD_LAUNCHER"; then rm -f "$OLD_LAUNCHER"; fi ;;
   esac
 fi
 launchctl bootstrap "$DOMAIN" "$DEST"
-echo "등록 완료: $LAUNCHER / 매시 ${MINUTE}분. 지금 실행하지는 않습니다."
+echo "등록 완료: $LAUNCHER / 매시 ${MINUTE}분 $FLOW. 지금 실행하지는 않습니다."

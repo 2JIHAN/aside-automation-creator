@@ -1,0 +1,38 @@
+{
+  "contextFile": "workflow/context.md",
+  "startStep": "check",
+  "initialState": {
+    "현재턴결과": "미실행",
+    "확인상태": "미실행",
+    "알림상태": "미실행",
+    "정리상태": "미실행"
+  },
+  "steps": {
+    "check": {
+      "instructionFile": "workflow/steps/check.md",
+      "stateKey": "확인상태",
+      "next": [
+        { "when": { "확인상태": "완료" }, "step": "notify" },
+        { "when": { "확인상태": "확인불가" }, "step": "notify" }
+      ]
+    },
+    "notify": {
+      "instructionFile": "workflow/steps/notify.md",
+      "stateKey": "알림상태",
+      "next": [
+        { "when": { "알림상태": "알림완료" }, "step": "finish" },
+        { "when": { "알림상태": "알림불가" }, "step": "finish" }
+      ]
+    },
+    "finish": {
+      "instructionFile": "workflow/steps/finish.md",
+      "stateKey": "정리상태",
+      "next": [
+        { "when": { "정리상태": "실패" }, "finishWithStatus": "incomplete" },
+        { "when": { "정리상태": "완료", "알림상태": "알림불가" }, "finishWithStatus": "incomplete" },
+        { "when": { "정리상태": "완료", "알림상태": "알림완료", "확인상태": "완료" }, "finishWithStatus": "ok" },
+        { "when": { "정리상태": "완료", "알림상태": "알림완료", "확인상태": "확인불가" }, "finishWithStatus": "handed_off" }
+      ]
+    }
+  }
+}

@@ -11,7 +11,6 @@ function launcher(type, extension, values=success()) {
   const f=fixture(values);
   fs.mkdirSync(path.join(f.routine,'workflow/flows'),{recursive:true});
   fs.renameSync(path.join(f.routine,'workflow/flow.json'),path.join(f.routine,'workflow/flows/selected.json'));
-  fs.writeFileSync(path.join(f.routine,'workflow/mode.json'),JSON.stringify({mode:'custom',flows:{custom:'workflow/flows/selected.json'}}));
   const runner=path.join(f.routine,'run.'+extension);
   fs.writeFileSync(runner,fs.readFileSync(path.join(root,'assets/scenarios',type,'template/run.'+extension),'utf8').replaceAll('__ACCOUNT_EMAIL__','test@example.com').replaceAll('__TIMEZONE__','Asia/Seoul'));
   if(process.platform==='darwin') {
@@ -20,8 +19,9 @@ function launcher(type, extension, values=success()) {
     if(attrs().includes('com.apple.quarantine')) execFileSync('/usr/bin/xattr',['-d','com.apple.quarantine',runner]);
     assert.ok(!attrs().includes('com.apple.quarantine'));
   }
-  f.invoke=(args=[])=>spawnSync(extension==='sh'?'/bin/sh':pwsh,extension==='sh'?[runner,...args]:['-NoProfile','-NonInteractive','-File',runner,...args],{env:{...f.env,ASIDE_NODE_PATH:process.execPath,ASIDE_AUTOMATION_CREATOR_REPO:f.dir},encoding:'utf8',timeout:20000});
-  f.mode=mode=>fs.writeFileSync(path.join(f.routine,'workflow/mode.json'),JSON.stringify(mode));
+  f.invoke=(args=['selected'])=>spawnSync(extension==='sh'?'/bin/sh':pwsh,extension==='sh'?[runner,...args]:['-NoProfile','-NonInteractive','-File',runner,...args],{env:{...f.env,ASIDE_NODE_PATH:process.execPath,ASIDE_AUTOMATION_CREATOR_REPO:f.dir},encoding:'utf8',timeout:20000});
+  // sh 실행기는 엔진 출력을 정리해 ENGINE_SUMMARY로, ps1 실행기는 엔진의 ENGINE_RESULT를 그대로 출력한다.
+  f.result=out=>lines(out.stdout,extension==='sh'?'ENGINE_SUMMARY=':'ENGINE_RESULT=')[0];
   return f;
 }
 
@@ -31,18 +31,17 @@ for(const type of ['basic','browser-monitor']) for(const extension of ['sh','ps1
     const f=launcher(type,extension);
     const out=f.invoke();
     assert.equal(out.status,0,out.stderr+out.stdout);
-    const [run]=lines(out.stdout,'ENGINE_RESULT=');
+    const run=f.result(out);
     assert.equal(run.flowFile,path.join('workflow','flows','selected.json'));
     assert.equal(run.finishStatus,'ok');
     assert.equal(fs.existsSync(path.join(f.routine,'runs/.run.lock')),false);
     assert.deepEqual(readCalls(f.calls)[0],['account','list']);
   });
-  test(`${type} ${extension}: 잘못된 모드나 흐름은 계정 조회 전 거부`,options,()=>{
-    for(const mode of [{mode:'absent',flows:{}},{mode:'toString',flows:{}},{mode:'custom',flows:{custom:'../outside.json'}},{mode:'custom',flows:{custom:'workflow/missing.json'}}]){
+  test(`${type} ${extension}: 잘못된 흐름 이름은 계정 조회 전 거부`,options,()=>{
+    for(const args of [[],['missing'],['../outside'],['Selected'],['selected','extra'],['']]){
       const f=launcher(type,extension);
       fs.copyFileSync(path.join(f.routine,'workflow/flows/selected.json'),path.join(f.dir,'outside.json'));
-      f.mode(mode);
-      assert.notEqual(f.invoke().status,0);
+      assert.notEqual(f.invoke(args).status,0,JSON.stringify(args));
       assert.deepEqual(readCalls(f.calls),[]);
       assert.equal(fs.existsSync(path.join(f.routine,'runs/.run.lock')),false);
     }
@@ -60,8 +59,7 @@ for(const type of ['basic','browser-monitor']) for(const extension of ['sh','ps1
     const out=f.invoke();
     assert.notEqual(out.status,0);
     assert.equal(fs.existsSync(path.join(f.routine,'runs/.run.lock')),false);
-    const [run]=lines(out.stdout,'ENGINE_RESULT=');
-    assert.equal(run.finishStatus,'stopped');
+    assert.equal(f.result(out).finishStatus,'stopped');
   });
   test(`${type} ${extension}: 외부 흐름과 runs 링크는 따라가지 않음`,options,()=>{
     for(const target of ['flow','runs']){
@@ -69,10 +67,9 @@ for(const type of ['basic','browser-monitor']) for(const extension of ['sh','ps1
       const outside=path.join(f.dir,'outside');fs.mkdirSync(outside);
       if(target==='flow'){
         fs.copyFileSync(path.join(f.routine,'workflow/flows/selected.json'),path.join(outside,'flow.json'));
-        fs.symlinkSync(path.join(outside,'flow.json'),path.join(f.routine,'workflow/linked.json'));
-        f.mode({mode:'custom',flows:{custom:'workflow/linked.json'}});
+        fs.symlinkSync(path.join(outside,'flow.json'),path.join(f.routine,'workflow/flows/linked.json'));
       }else fs.symlinkSync(outside,path.join(f.routine,'runs'));
-      assert.notEqual(f.invoke().status,0);
+      assert.notEqual(f.invoke([target==='flow'?'linked':'selected']).status,0);
       assert.deepEqual(readCalls(f.calls),[]);
       assert.deepEqual(fs.readdirSync(outside),target==='flow'?['flow.json']:[]);
     }

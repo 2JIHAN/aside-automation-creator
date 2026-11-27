@@ -2,7 +2,10 @@
 set -eu
 DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 export PATH="$HOME/.local/bin:$HOME/.aside/runtime/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-LABEL=io.local.routines.__AUTOMATION_SLUG__
+[ "$#" -eq 1 ] || { echo '사용법: maintenance/uninstall.sh <흐름명>' >&2; exit 2; }
+FLOW=$1
+case "$FLOW" in ''|*[!a-z0-9-]*) echo "흐름 이름이 올바르지 않습니다: $FLOW" >&2; exit 2 ;; esac
+LABEL=io.local.routines.__AUTOMATION_SLUG__-$FLOW
 case "$LABEL" in *'__AUTOMATION_'*) echo '템플릿 값을 먼저 확정하세요.' >&2; exit 2 ;; esac
 DOMAIN="gui/$(id -u)"
 DEST="$HOME/Library/LaunchAgents/$LABEL.plist"
@@ -18,7 +21,7 @@ if launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; then
   launchctl bootout "$DOMAIN/$LABEL"
 fi
 case "$LAUNCHER" in
-  "$HOME/background/__AUTOMATION_NAME__-매시"*분)
+  "$HOME/background/__AUTOMATION_NAME__-$FLOW-매시"*분)
     if [ ! -L "$LAUNCHER" ] && [ -f "$LAUNCHER" ] && grep -Fxq '# Managed by __AUTOMATION_SLUG__' "$LAUNCHER"; then rm -f "$LAUNCHER"; fi ;;
 esac
 rm -f "$DEST"

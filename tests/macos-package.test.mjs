@@ -12,8 +12,7 @@ function fixture(t) {
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   const repo=join(root,'private repo'), dir=join(root,'routine'), cli=join(root,'private aside'), log=join(root,'calls');
   mkdirSync(join(repo,'runtime'),{recursive:true}); mkdirSync(join(dir,'workflow/flows'),{recursive:true});
-  writeFileSync(join(dir,'workflow/mode.json'), JSON.stringify({mode:'operational',flows:{operational:'workflow/flows/operational.json'}}));
-  writeFileSync(join(dir,'workflow/flows/operational.json'), '{}');
+  writeFileSync(join(dir,'workflow/flows/check.json'), '{}');
   cpSync(process.execPath,join(repo,'runtime/node'));
   writeFileSync(join(repo,'engine.mjs'), 'import fs from "node:fs"; fs.appendFileSync(process.env.CALL_LOG, JSON.stringify(process.argv.slice(2))+"\\n");');
   writeFileSync(cli,'#!/bin/sh\nprintf "account:%s\\n" "$*" >> "$CALL_LOG"\nprintf "u7 fixture@example.com\\n"\n'); chmodSync(cli,0o755);
@@ -25,11 +24,13 @@ function fixture(t) {
   return {root,repo,dir,log,run};
 }
 test('run uses explicit private Node and CLI with the unchanged account check',t=>{
-  const f=fixture(t), result=f.run(); assert.equal(result.status,0,result.stderr);
-  assert.deepEqual(readFileSync(f.log,'utf8').trim().split('\n'),['account:account list',JSON.stringify(['u7',f.dir,'workflow/flows/operational.json'])]);
+  const f=fixture(t), result=f.run(['check']); assert.equal(result.status,0,result.stderr);
+  assert.deepEqual(readFileSync(f.log,'utf8').trim().split('\n'),['account:account list',JSON.stringify(['u7',f.dir,'workflow/flows/check.json'])]);
 });
-test('run rejects every argument before account lookup or engine execution',t=>{
-  const f=fixture(t), result=f.run(['--test']); assert.equal(result.status,2); assert.equal(existsSync(f.log),false);
+test('run rejects missing or unknown flows before account lookup or engine execution',t=>{
+  const f=fixture(t);
+  for(const args of [[],['missing'],['check','extra']]) { const r=f.run(args); assert.equal(r.status,2); assert.equal(existsSync(f.log),false); }
+  const result=f.run(['--test']); assert.equal(result.status,2); assert.equal(existsSync(f.log),false);
 });
 test('templates share bundled Node fallback and preserve private paths for launchd',()=>{
   const install=readFileSync(new URL('../assets/scenarios/browser-monitor/template/maintenance/install.sh',import.meta.url),'utf8');

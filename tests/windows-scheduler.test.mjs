@@ -28,12 +28,12 @@ test('mocked scheduler installs, reinstalls and removes only its own interactive
   const scenario = join(root, "scenario's files");
   const home = join(root, 'home');
   const repo = join(root, 'shared repo');
-  for (const dir of [join(scenario, 'maintenance'), home, repo]) mkdirSync(dir, { recursive: true });
+  for (const dir of [join(scenario, 'maintenance'), join(scenario, 'workflow/flows'), home, repo]) mkdirSync(dir, { recursive: true });
   for (const file of ['install.ps1', 'uninstall.ps1']) {
     const source = readFileSync(join(template, 'maintenance', file), 'utf8').replaceAll('__AUTOMATION_SLUG__', 'scheduler-test').replaceAll('__AUTOMATION_NAME__', 'Friendly Test');
     writeFileSync(join(scenario, 'maintenance', file), source);
   }
-  for (const file of [join(scenario, 'run.ps1'), join(repo, 'engine.mjs'), join(root, 'node.exe'), join(root, 'aside.exe'), join(root, 'auth.json')]) writeFileSync(file, 'fixture');
+  for (const file of [join(scenario, 'run.ps1'), join(scenario, 'workflow/flows/check.json'), join(repo, 'engine.mjs'), join(root, 'node.exe'), join(root, 'aside.exe'), join(root, 'auth.json')]) writeFileSync(file, 'fixture');
   const harness = join(root, 'harness.ps1');
   writeFileSync(harness, '\ufeff' + String.raw`
 $ErrorActionPreference = 'Stop'
@@ -55,14 +55,14 @@ function New-ScheduledTaskAction { param($Execute, $Argument, $WorkingDirectory)
 function New-ScheduledTaskTrigger { param([switch]$Once, $At, $RepetitionInterval) Assert $Once 'not a once trigger'; [pscustomobject]@{At=$At; Interval=$RepetitionInterval} }
 function New-ScheduledTaskPrincipal { param($UserId, $LogonType, $RunLevel) [pscustomobject]@{UserId=$UserId; LogonType=$LogonType; RunLevel=$RunLevel} }
 function New-ScheduledTaskSettingsSet { param($MultipleInstances) [pscustomobject]@{MultipleInstances=$MultipleInstances} }
-function New-ScheduledTask { param($Action,$Trigger,$Principal,$Settings,$Description) [pscustomobject]@{Actions=@($Action); Triggers=@($Trigger); Principal=$Principal; Settings=$Settings; Description=$Description; TaskName='Aside-scheduler-test'} }
+function New-ScheduledTask { param($Action,$Trigger,$Principal,$Settings,$Description) [pscustomobject]@{Actions=@($Action); Triggers=@($Trigger); Principal=$Principal; Settings=$Settings; Description=$Description; TaskName='Aside-scheduler-test-check'} }
 function Register-ScheduledTask { param($TaskName,$TaskPath,$InputObject,[switch]$Force,$ErrorAction) if ($global:FailRegister) { throw 'mock registration failure' }; $global:MockTask=$InputObject }
 function Unregister-ScheduledTask { param($TaskName,$TaskPath,$Confirm,$ErrorAction) $global:MockTask=$null }
 function Expect-Failure([scriptblock]$Block) { $Failed=$false; try { & $Block } catch { $Failed=$true }; Assert $Failed 'expected refusal' }
 $Install = Join-Path $env:TEST_SCENARIO 'maintenance/install.ps1'
 $Uninstall = Join-Path $env:TEST_SCENARIO 'maintenance/uninstall.ps1'
 $Before = Get-Date
-& $Install
+& $Install check
 $After = Get-Date
 $Task = $global:MockTask
 Assert ($Task.Principal.UserId -eq 'TEST-DOMAIN\test-user') 'wrong user'
@@ -72,7 +72,7 @@ Assert ($Task.Settings.MultipleInstances -eq 'IgnoreNew') 'overlap not blocked'
 Assert ($Task.Triggers[0].At -gt $Before -and $Task.Triggers[0].At -le $After.AddHours(1)) 'first occurrence not future'
 Assert ($Task.Triggers[0].At -eq [datetime]'2026-11-01T11:30:00') 'exact current minute must advance to next hour'
 Assert ($Task.Triggers[0].Interval.TotalHours -eq 1) 'not hourly'
-$First = Join-Path $HOME 'background/Friendly Test-hourly-30.ps1'
+$First = Join-Path $HOME 'background/Friendly Test-check-hourly-30.ps1'
 Assert (Test-Path -LiteralPath $First) 'missing launcher'
 Assert ($Task.Actions[0].Arguments -eq ('-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + $First + '"')) 'action not named launcher'
 Assert ($Task.Actions[0].WorkingDirectory -eq $env:TEST_SCENARIO) ('wrong working directory: actual=' + $Task.Actions[0].WorkingDirectory + '; expected=' + $env:TEST_SCENARIO)
@@ -82,42 +82,42 @@ Assert (-not $Text.Contains('fixture')) 'secret content copied'
 $Tokens=$null; $Errors=$null
 $null=[System.Management.Automation.Language.Parser]::ParseFile($First,[ref]$Tokens,[ref]$Errors)
 Assert ($Errors.Count -eq 0) 'generated launcher parse failed'
-& $Install 7
-$Second = Join-Path $HOME 'background/Friendly Test-hourly-7.ps1'
+& $Install check 7
+$Second = Join-Path $HOME 'background/Friendly Test-check-hourly-7.ps1'
 Assert (-not (Test-Path -LiteralPath $First)) 'old launcher retained'
 Assert (Test-Path -LiteralPath $Second) 'new launcher missing'
 Assert ($global:MockTask.Triggers[0].At.Minute -eq 7) 'minute change not accepted'
 $Original = [IO.File]::ReadAllText($Second)
 $global:FailRegister=$true
-Expect-Failure { & $Install 7 }
+Expect-Failure { & $Install check 7 }
 Assert ([IO.File]::ReadAllText($Second) -ceq $Original) 'failed reinstall did not restore launcher'
-Expect-Failure { & $Install 8 }
-Assert (-not (Test-Path -LiteralPath (Join-Path $HOME 'background/Friendly Test-hourly-8.ps1'))) 'failed install left launcher'
+Expect-Failure { & $Install check 8 }
+Assert (-not (Test-Path -LiteralPath (Join-Path $HOME 'background/Friendly Test-check-hourly-8.ps1'))) 'failed install left launcher'
 $global:FailRegister=$false
 $global:MockTask.Description='unrelated'
-Expect-Failure { & $Install }
-Expect-Failure { & $Uninstall }
+Expect-Failure { & $Install check }
+Expect-Failure { & $Uninstall check }
 Assert (Test-Path -LiteralPath $Second) 'collision deleted launcher'
 $global:MockTask.Description=$Task.Description
 $global:MockTask.Principal.UserId='unrelated'
-Expect-Failure { & $Uninstall }
+Expect-Failure { & $Uninstall check }
 $global:MockTask.Principal.UserId='TEST-DOMAIN\test-user'
 $global:MockTask.Actions[0].WorkingDirectory='unrelated'
-Expect-Failure { & $Uninstall }
+Expect-Failure { & $Uninstall check }
 $global:MockTask.Actions[0].WorkingDirectory=$env:TEST_SCENARIO
 $global:MockTask.Actions[0].Arguments='-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "unrelated.ps1"'
-Expect-Failure { & $Uninstall }
+Expect-Failure { & $Uninstall check }
 $global:MockTask.Actions[0].Arguments='-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + $Second + '"'
 [IO.File]::WriteAllText($Second, 'unrelated launcher')
-Expect-Failure { & $Install 7 }
-Expect-Failure { & $Uninstall }
+Expect-Failure { & $Install check 7 }
+Expect-Failure { & $Uninstall check }
 [IO.File]::WriteAllText($Second,$Original)
-& $Uninstall
+& $Uninstall check
 Assert (-not $global:MockTask) 'task retained'
 Assert (-not (Test-Path -LiteralPath $Second)) 'launcher retained'
 Assert (Test-Path -LiteralPath (Join-Path $env:TEST_SCENARIO 'run.ps1')) 'scenario removed'
 Assert (Test-Path -LiteralPath (Join-Path $env:TEST_REPO 'engine.mjs')) 'shared engine removed'
-& $Uninstall
+& $Uninstall check
 $env:LOCALAPPDATA = Join-Path $env:TEST_ROOT 'local-app-data'
 $DefaultCli = Join-Path $env:LOCALAPPDATA 'Aside/CLI/current/aside.exe'
 $null = New-Item -ItemType Directory -Path ([IO.Path]::GetDirectoryName($DefaultCli)) -Force
@@ -125,16 +125,16 @@ $null = New-Item -ItemType Directory -Path ([IO.Path]::GetDirectoryName($Default
 Remove-Item Env:ASIDE_CLI_PATH
 Remove-Item Env:ASIDE_CLI_AUTH_PATH
 $global:FixedNow = [datetime]'2026-11-01T10:29:59'
-& $Install 30
+& $Install check 30
 Assert ($global:MockTask.Triggers[0].At -eq [datetime]'2026-11-01T10:30:00') 'future current-hour minute should not skip an hour'
 $Text = [IO.File]::ReadAllText($First)
 Assert ($Text.Contains($DefaultCli)) 'official CLI default path not captured'
 Assert ($Text.Contains('Remove-Item Env:ASIDE_CLI_AUTH_PATH')) 'absent auth path not cleared'
-& $Uninstall
+& $Uninstall check
 [IO.File]::WriteAllText($Second,'unrelated launcher')
-Expect-Failure { & $Install 7 }
+Expect-Failure { & $Install check 7 }
 Assert ([IO.File]::ReadAllText($Second) -eq 'unrelated launcher') 'standalone collision overwritten'
-Expect-Failure { & $Install 60 }
+Expect-Failure { & $Install check 60 }
 Write-Output 'MOCK SCHEDULER PASS: future hourly trigger; interactive limited user; captured paths; rename cleanup; rollback; collision refusals; idempotent uninstall; preserved source.'
 `);
   clean([root]);

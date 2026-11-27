@@ -58,7 +58,6 @@ function fixture(t) {
   copyFileSync(engine, join(repository, 'engine.mjs'));
   put(join(scenario, 'workflow/context.md'), 'Offline native fixture.');
   put(join(scenario, 'workflow/단계.md'), 'Offline native fixture.');
-  put(join(scenario, 'workflow/mode.json'), JSON.stringify({mode:'selected',flows:{selected:'workflow/flows/selected.json'}}));
   put(join(scenario, 'workflow/flows/selected.json'), JSON.stringify({
     contextFile: 'workflow/context.md', startStep: 'work', initialState: { 현재턴결과: '미실행' },
     steps: { work: { instructionFile: 'workflow/단계.md', next: [{ when: { 현재턴결과: '정상' }, finishWithStatus: 'ok' }] } },
@@ -76,7 +75,7 @@ function fixture(t) {
   });
   assert.equal(compiled.status, 0, compiled.error?.message || compiled.stdout + compiled.stderr);
   assert.equal(readFileSync(cli).subarray(0, 2).toString('ascii'), 'MZ');
-  const run = (extra = {}, args = []) => spawnSync(powershell, [...flags, '-File', runner, ...args], {
+  const run = (extra = {}, args = ['selected']) => spawnSync(powershell, [...flags, '-File', runner, ...args], {
     encoding: 'utf8', timeout: 30000, cwd: root,
     env: { ...process.env, ASIDE_NODE_PATH: process.execPath, ASIDE_CLI_PATH: cli,
       ASIDE_AUTOMATION_CREATOR_REPO: repository, TEST_CALLS: callsFile,
@@ -133,16 +132,10 @@ test('Windows native runner rejects unexpected arguments before any CLI executio
   }
 });
 
-for (const mode of [
-  {mode:'unknown',flows:{}},
-  {mode:'toString',flows:{}},
-  {mode:'selected',flows:{selected:'../outside.json'}},
-  {mode:'selected',flows:{selected:'workflow/missing.json'}},
-]) test('Windows native runner rejects invalid selected flow before CLI execution: '+JSON.stringify(mode),options,t=>{
+for (const args of [[],['missing'],['../outside'],['Selected'],['selected','extra']]) test('Windows native runner rejects invalid flow names before CLI execution: '+JSON.stringify(args),options,t=>{
   const f=fixture(t);
   put(join(f.root,'outside.json'),readFileSync(join(f.scenario,'workflow/flows/selected.json'),'utf8'));
-  put(join(f.scenario,'workflow/mode.json'),JSON.stringify(mode));
-  const result=f.run();
+  const result=f.run({},args);
   assert.notEqual(result.status,0,result.stdout+result.stderr);
   assert.deepEqual(f.calls(),[]);
   assert.equal(existsSync(join(f.scenario,'runs/.run.lock')),false);
