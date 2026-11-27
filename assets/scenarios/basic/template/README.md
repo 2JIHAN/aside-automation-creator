@@ -18,7 +18,7 @@ node --test maintenance/tests/*.test.mjs    # 가짜 CLI로 흐름만 검사 (�
 - **배경지식** — `workflow/context.md`
 - **단계 연결** — `workflow/flows/report.json`
 - **단계 지침** — `workflow/steps/work.md`, `notify.md`, `finish.md`
-- **실행 결과** — `runs/<시각>-<흐름명>/` (`run.json`, `work.md`, `notification.md`, `resources.md`, 턴별 증거)
+- **실행 결과** — `runs/<시각>-<흐름명>/` (`run.json`, `work.md`, `notification.md`, `work.md`의 임시 자원 항목, 턴별 증거)
 
 `run.json`에는 단계별 상태, 시작·종료 시각, `durationMs`만 남기고 에이전트 응답 전문은 남기지 않는다.
 

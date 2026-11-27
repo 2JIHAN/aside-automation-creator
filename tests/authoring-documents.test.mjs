@@ -78,3 +78,15 @@ test('제작 규약은 사람이 읽는 Markdown과 프로그램용 JSON을 구�
   assert.match(rules, /프로그램이 읽는 흐름과 `run.json`만 JSON/);
   assert.match(rules, /`notification.md`에 받는 사람과 본문을 먼저 남겨/);
 });
+
+test('새 브라우저 시나리오는 targetId와 상태만 tabs.md에 기록', () => {
+  const base = path.join(root, 'assets/scenarios/browser-monitor/template/workflow');
+  const context = fs.readFileSync(path.join(base, 'context.md'), 'utf8');
+  const finish = fs.readFileSync(path.join(base, 'steps/finish.md'), 'utf8');
+  assert.ok(documents.get('SKILL.md').includes('targetId | 상태'));
+  assert.ok(context.includes('listBrowserTabs()'));
+  assert.ok(context.includes('${tab.targetId} | 열림'));
+  assert.ok(!context.includes('${tab.url}'));
+  assert.ok(!context.includes('stepId'));
+  assert.ok(finish.includes('상태를 \u0060닫힘\u0060 또는 \u0060확인불가\u0060로 갱신'));
+});

@@ -15,7 +15,7 @@ __WORKFLOW_GOAL__
 __WORKFLOW_CONCEPTS__
 
 - **확인불가** — 필요한 확인이나 처리를 끝내지 못했다는 뜻이다. 읽지 못한 것을 "없음"이나 0건으로 처리하지 않는다.
-- **임시 자원** — 이번 실행이 만든 임시 파일과 도구 세션이며 `resources.md`에 적는다. 소유가 불분명한 자원은 건드리지 않는다.
+- **임시 자원** — 이번 실행이 만든 임시 파일과 도구 세션이며 `work.md`의 임시 자원 항목에 적는다. 소유가 불분명한 자원은 건드리지 않는다.
 
 # 4. 관련 자료와 각 역할
 
@@ -23,4 +23,4 @@ __WORKFLOW_CONCEPTS__
 - `workflow/steps/work.md` — 업무 처리와 결과 검증
 - `workflow/steps/notify.md` — 결과 알림
 - `workflow/steps/finish.md` — 결과 대조와 임시 자원 정리
-- **실행 결과 폴더** — 이번 실행의 `work.md`, `notification.md`, `resources.md` (엔진이 첫 턴에 경로를 알려 줌)
+- **실행 결과 폴더** — 이번 실행의 `work.md`, `notification.md`, `work.md`의 임시 자원 항목 (엔진이 첫 턴에 경로를 알려 줌)

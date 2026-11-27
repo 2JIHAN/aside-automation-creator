@@ -6,7 +6,7 @@
 
 - **흐름** — `workflow/flows/report.json`: `work → notify → finish`. 처리하지 못해도 알림과 정리까지 진행하고 `handed_off`로 끝난다.
 - **실행** — `./run.sh <흐름명>`이 `workflow/flows/<흐름명>.json`을 실행한다. `mode.json`이나 개발 모드는 없다. 테스트 발송처럼 동작이 다른 실행은 흐름 파일을 따로 둔다.
-- **기록** — 단계 결과는 실행 결과 폴더의 Markdown(`work.md`, `notification.md`, `resources.md`)에 쓴다. 다음 실행으로 넘길 메모는 `state/`, 여러 단계가 같이 쓰는 판단 기준은 `workflow/references/`에 둔다.
+- **기록** — 단계 결과는 실행 결과 폴더의 Markdown(`work.md`, `notification.md`, `tabs.md`)에 쓴다. 다음 실행으로 넘길 메모는 `state/`, 여러 단계가 같이 쓰는 판단 기준은 `workflow/references/`에 둔다.
 
 ## 구성 시 바꿀 부분
 
