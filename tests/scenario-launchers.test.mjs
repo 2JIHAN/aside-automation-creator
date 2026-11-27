@@ -11,7 +11,7 @@ function launcher(type, extension, values=success()) {
   fs.mkdirSync(path.join(f.routine,'workflow/flows'),{recursive:true});
   fs.renameSync(path.join(f.routine,'workflow/flow.json'),path.join(f.routine,'workflow/flows/selected.json'));
   const runner=path.join(f.routine,'run.'+extension);
-  fs.writeFileSync(runner,fs.readFileSync(path.join(root,'assets/scenarios',type,'template/run.'+extension),'utf8').replaceAll('__ACCOUNT_EMAIL__','test@example.com').replaceAll('__TIMEZONE__','Asia/Seoul'));
+  fs.writeFileSync(runner,fs.readFileSync(path.join(root,'assets/scenarios',type,'template/run.'+extension),'utf8').replaceAll('__ACCOUNT_ID__','u7').replaceAll('__ACCOUNT_EMAIL__','test@example.com').replaceAll('__TIMEZONE__','Asia/Seoul'));
   if(process.platform==='darwin') {
     if(fs.existsSync(cleaner)) execFileSync('/bin/bash',[cleaner,runner]);
     const attrs=()=>execFileSync('/usr/bin/xattr',[runner],{encoding:'utf8'});
@@ -34,7 +34,7 @@ for(const type of ['basic','browser-monitor']) for(const extension of ['sh']) {
     assert.equal(run.flowFile,path.join('workflow','flows','selected.json'));
     assert.equal(run.finishStatus,'ok');
     assert.equal(fs.existsSync(path.join(f.routine,'runs/.run.lock')),false);
-    assert.deepEqual(readCalls(f.calls)[0],['account','list']);
+    assert.deepEqual(readCalls(f.calls)[0].slice(0,3),['exec','--account','u7']);
   });
   test(`${type} ${extension}: 잘못된 흐름 이름은 계정 조회 전 거부`,options,()=>{
     for(const args of [[],['missing'],['../outside'],['Selected'],['selected','extra'],['']]){

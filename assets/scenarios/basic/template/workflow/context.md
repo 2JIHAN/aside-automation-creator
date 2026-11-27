@@ -4,7 +4,7 @@ __WORKFLOW_GOAL__
 
 # 2. 작업 대상과 환경
 
-- **실행 계정** — `__ACCOUNT_EMAIL__`
+- **실행 계정** — `__ACCOUNT_ID__`(`__ACCOUNT_EMAIL__`)
 - **작업 대상** — __WORKFLOW_TARGET__
 - **권한** — __WORKFLOW_PERMISSIONS__ (이 밖의 변경, 삭제, 외부 전송은 하지 않는다.)
 - **알림 채널** — __NOTIFY_TARGET__

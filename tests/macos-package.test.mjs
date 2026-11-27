@@ -16,16 +16,16 @@ function fixture(t) {
   cpSync(process.execPath,join(repo,'runtime/node'));
   writeFileSync(join(repo,'engine.mjs'), 'import fs from "node:fs"; fs.appendFileSync(process.env.CALL_LOG, JSON.stringify(process.argv.slice(2))+"\\n");');
   writeFileSync(cli,'#!/bin/sh\nprintf "account:%s\\n" "$*" >> "$CALL_LOG"\nprintf "u7 fixture@example.com\\n"\n'); chmodSync(cli,0o755);
-  writeFileSync(join(dir,'run.sh'),template.replaceAll('__TIMEZONE__','Asia/Seoul').replaceAll('__ACCOUNT_EMAIL__','fixture@example.com'));
+  writeFileSync(join(dir,'run.sh'),template.replaceAll('__TIMEZONE__','Asia/Seoul').replaceAll('__ACCOUNT_ID__','u7').replaceAll('__ACCOUNT_EMAIL__','fixture@example.com'));
   if(process.platform==='darwin' && existsSync(cleaner)) {
     const clean=spawnSync('/bin/bash',[cleaner,root],{encoding:'utf8'}); assert.equal(clean.status,0,clean.stderr);
   }
   const run=(args=[])=>spawnSync('/bin/sh',[join(dir,'run.sh'),...args],{encoding:'utf8',env:{...process.env,HOME:root,ASIDE_AUTOMATION_CREATOR_REPO:repo,ASIDE_NODE_PATH:join(repo,'runtime/node'),ASIDE_CLI_PATH:cli,CALL_LOG:log}});
   return {root,repo,dir,log,run};
 }
-test('run uses explicit private Node and CLI with the unchanged account check',t=>{
+test('run uses explicit private Node and the fixed account number without account lookup',t=>{
   const f=fixture(t), result=f.run(['check']); assert.equal(result.status,0,result.stderr);
-  assert.deepEqual(readFileSync(f.log,'utf8').trim().split('\n'),['account:account list',JSON.stringify(['u7',f.dir,'workflow/flows/check.json'])]);
+  assert.deepEqual(readFileSync(f.log,'utf8').trim().split('\n'),[JSON.stringify(['u7',f.dir,'workflow/flows/check.json'])]);
 });
 test('run rejects missing or unknown flows before account lookup or engine execution',t=>{
   const f=fixture(t);

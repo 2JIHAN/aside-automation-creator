@@ -28,14 +28,11 @@ trap 'if [ -n "$OUT" ] && [ -f "$OUT" ] && [ ! -L "$OUT" ]; then rm -f "$OUT"; f
 trap 'exit 143' HUP INT TERM
 echo "$$" > "$LOCK/pid"
 
-ACCOUNTS=$("$ASIDE_CLI_PATH" account list)
-ACCOUNT=$(printf '%s\n' "$ACCOUNTS" | awk -v email='__ACCOUNT_EMAIL__' '
-  { for (i=1; i<NF; i++) if ($i ~ /^u[0-9]+$/ && tolower($(i+1)) == tolower(email)) { id=$i; count++ } }
-  END {
-    if (count != 1) { print "실행 계정을 유일하게 찾지 못했습니다." > "/dev/stderr"; exit 1 }
-    print id
-  }
-')
+# 실행 계정은 제작 때 `aside account list`로 확인한 Aside 계정 번호로 고정한다.
+# 이메일로 다시 찾지 않으므로 로그아웃 표시나 이메일 표기 차이와 관계없이 같은 계정으로 실행한다.
+ACCOUNT=__ACCOUNT_ID__
+case "${ACCOUNT#u}" in ''|*[!0-9]*) echo '실행 계정 번호가 올바르지 않습니다.' >&2; exit 2 ;; esac
+[ "$ACCOUNT" != "${ACCOUNT#u}" ] || exit 2
 # 렌더링된 CLI 응답에는 비공개 추론이 섞일 수 있어 영구 기록에는 정형 상태와 증거만 남긴다.
 OUT=$(mktemp "$DIR/runs/.engine-out.XXXXXX")
 set +e

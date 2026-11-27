@@ -14,10 +14,10 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 export const flows = Object.fromEntries(fs.readdirSync(path.join(root, 'workflow/flows')).filter(n => n.endsWith('.json'))
   .map(n => [n.slice(0, -5), JSON.parse(read('workflow/flows/' + n))]));
 // 템플릿 원본을 검사할 때만 자리표시자를 시험값으로 채운다. 실제 시나리오에는 자리표시자가 없어 그대로 쓰인다.
-const sample = { TIMEZONE: 'Asia/Seoul', ACCOUNT_EMAIL: 'test@example.invalid', AUTOMATION_SLUG: 'template-test', AUTOMATION_NAME: '테스트자동화' };
+const sample = { TIMEZONE: 'Asia/Seoul', ACCOUNT_ID: 'u7', ACCOUNT_EMAIL: 'test@example.invalid', AUTOMATION_SLUG: 'template-test', AUTOMATION_NAME: '테스트자동화' };
 export const filled = text => text.replace(/__([A-Z_]+)__/g, (m, k) => sample[k] ?? m);
 export const script = file => filled(read(file));
-export const email = script('run.sh').match(/email='([^']+)'/)[1];
+export const account = script('run.sh').match(/^ACCOUNT=(u\d+)$/m)[1];
 
 // 각 단계가 반환할 수 있는 값을 모두 넣어 보며 끝까지 따라간 경로 목록. 규칙이 정확히 하나만 맞지 않으면 실패한다.
 export function paths(flow) {
@@ -40,7 +40,7 @@ export function paths(flow) {
 function tool(file, body) { fs.writeFileSync(file, '#!' + process.execPath + '\n' + body, { mode: 0o755 }); }
 
 // 이 시나리오의 임시 사본. answers는 단계마다 돌려줄 응답이다(문자열은 "상태: 값"으로 출력).
-export function fixture(answers = [], { account = email } = {}) {
+export function fixture(answers = []) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aac-test-')));
   const routine = path.join(dir, 'routine'), home = path.join(dir, 'home'), bin = path.join(home, '.local/bin');
   for (const name of ['run.sh', 'workflow', 'maintenance']) fs.cpSync(path.join(root, name), path.join(routine, name), { recursive: true });
@@ -50,7 +50,7 @@ export function fixture(answers = [], { account = email } = {}) {
   fs.writeFileSync(path.join(dir, 'answers.json'), JSON.stringify(answers));
   tool(path.join(bin, 'aside'), `const fs=require('fs'),a=process.argv.slice(2),log=${JSON.stringify(log)};
 fs.appendFileSync(log,JSON.stringify(a)+'\\n');
-if(a[0]==='account'){console.log('  u7  '+${JSON.stringify(account)}+'  signed in');process.exit(0)}
+if(a[0]==='account')process.exit(90);
 const n=fs.readFileSync(log,'utf8').trim().split('\\n').map(JSON.parse).filter(x=>x[0]==='exec'||x[1]==='resume').length-1;
 if(a[0]==='exec')console.error('created new session: mock_session');
 const v=JSON.parse(fs.readFileSync(${JSON.stringify(path.join(dir, 'answers.json'))}))[n];

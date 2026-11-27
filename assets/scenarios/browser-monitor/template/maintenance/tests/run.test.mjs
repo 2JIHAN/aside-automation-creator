@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { flows, paths, fixture, script } from './test-helpers.mjs';
+import { flows, paths, fixture, script, account } from './test-helpers.mjs';
 
 const [name] = Object.keys(flows);
 const ok = paths(flows[name]).find(p => p.finish === 'ok');
@@ -15,6 +15,7 @@ for (const [flowName, flow] of Object.entries(flows)) for (const p of paths(flow
     assert.equal(summary.finishStatus, p.finish, out.stderr);
     assert.deepEqual(summary.turns.map(t => t.step), p.steps);
     assert.equal(f.sessions().length, p.steps.length);
+    assert.deepEqual(f.sessions()[0].slice(0, 3), ['exec', '--account', account], '고정한 계정 번호로 실행한다');
     const saved = fs.readFileSync(path.join(summary.runDir, 'run.json'), 'utf8');
     assert.ok(!out.stdout.includes('PRIVATE_THOUGHT') && !saved.includes('PRIVATE_THOUGHT'), '응답 전문은 남기지 않는다');
     assert.ok(JSON.parse(saved).durationMs >= 0);
@@ -22,13 +23,11 @@ for (const [flowName, flow] of Object.entries(flows)) for (const p of paths(flow
   } finally { f.done(); }
 });
 
-test('잘못된 흐름 이름, 다른 계정, 남은 잠금, 엔진 없음은 실행하지 않음', () => {
+test('잘못된 흐름 이름, 남은 잠금, 엔진 없음은 실행하지 않음', () => {
   for (const args of [[], ['missing'], ['../' + name], ['Bad'], [name, 'extra']]) {
     const f = fixture(ok.values); try { assert.notEqual(f.run(args).out.status, 0, JSON.stringify(args)); assert.equal(f.sessions().length, 0); } finally { f.done(); }
   }
-  let f = fixture(ok.values, { account: 'other@example.invalid' });
-  try { assert.notEqual(f.run([name]).out.status, 0); assert.equal(f.sessions().length, 0); } finally { f.done(); }
-  f = fixture(ok.values);
+  let f = fixture(ok.values);
   try {
     const lock = path.join(f.routine, 'runs/.run.lock'); fs.mkdirSync(lock, { recursive: true }); fs.writeFileSync(path.join(lock, 'pid'), 'other');
     assert.equal(f.run([name]).out.status, 4); assert.equal(f.sessions().length, 0); assert.equal(fs.readFileSync(path.join(lock, 'pid'), 'utf8'), 'other');
