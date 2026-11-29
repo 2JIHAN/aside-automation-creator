@@ -90,3 +90,20 @@ test('새 브라우저 시나리오는 targetId와 상태만 tabs.md에 기록',
   assert.ok(!context.includes('stepId'));
   assert.ok(finish.includes('상태를 \u0060닫힘\u0060 또는 \u0060확인불가\u0060로 갱신'));
 });
+
+test('모든 단계 템플릿은 결과 기록과 정확한 반환값 표를 제공함', () => {
+  for (const type of ['basic', 'browser-monitor']) {
+    const template = path.join(root, 'assets/scenarios', type, 'template');
+    const flowName = fs.readdirSync(path.join(template, 'workflow/flows'))[0];
+    const flow = JSON.parse(fs.readFileSync(path.join(template, 'workflow/flows', flowName), 'utf8'));
+    for (const step of Object.values(flow.steps)) {
+      const text = fs.readFileSync(path.join(template, step.instructionFile), 'utf8');
+      assert.match(text, /## 결과 기록[\s\S]*## 반환값/);
+      assert.match(text, /마지막 줄에는 아래 상태 문구만 정확히 쓴다/);
+      assert.doesNotMatch(text, /사유와 함께/);
+      const actual = [...text.matchAll(/\| `상태: ([^`]+)` \|/g)].map(match => match[1]);
+      const expected = [...new Set(step.next.map(rule => rule.when[step.stateKey]))];
+      assert.deepEqual(actual.sort(), expected.sort(), type + '/' + step.instructionFile);
+    }
+  }
+});
