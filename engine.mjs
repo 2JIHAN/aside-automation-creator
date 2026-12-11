@@ -177,6 +177,7 @@ function main() {
   }
 
   run.finishedAt = new Date().toISOString();
+  run.durationMs = Date.parse(run.finishedAt) - Date.parse(run.startedAt);
   const runFile = path.join(run.runDir, "run.json");
   fs.writeFileSync(runFile, JSON.stringify(run, null, 2) + "\n");
   if (process.platform === "darwin") {

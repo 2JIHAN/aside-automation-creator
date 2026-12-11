@@ -255,3 +255,13 @@ test('실행 폴더 이름은 로컬 시각과 흐름 이름이고, 같은 초�
   assert.notEqual(dirs[0], dirs[1]);
   assert.match(dirs[1], /^\d{14}-flow(-2)?$/);
 });
+
+test('run.json과 ENGINE_RESULT에 durationMs가 기록된다', () => {
+  const { out, run } = engineCase(success());
+  assert.equal(out.status, 0, out.stderr);
+  const expected = Date.parse(run.finishedAt) - Date.parse(run.startedAt);
+  assert.equal(run.durationMs, expected);
+  assert.ok(run.durationMs >= 0);
+  const saved = JSON.parse(fs.readFileSync(path.join(run.runDir, 'run.json'), 'utf8'));
+  assert.equal(saved.durationMs, expected);
+});
