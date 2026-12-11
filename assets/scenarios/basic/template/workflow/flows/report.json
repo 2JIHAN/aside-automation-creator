@@ -1,4 +1,5 @@
 {
+  "lockGroup": "run",
   "contextFile": "workflow/context.md",
   "startStep": "work",
   "initialState": {

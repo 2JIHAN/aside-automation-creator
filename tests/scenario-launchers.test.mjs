@@ -9,7 +9,9 @@ const cleaner=process.env.ASIDE_CLEAR_QUARANTINE || path.join(process.env.HOME |
 function launcher(type, extension, values=success()) {
   const f=fixture(values);
   fs.mkdirSync(path.join(f.routine,'workflow/flows'),{recursive:true});
-  fs.renameSync(path.join(f.routine,'workflow/flow.json'),path.join(f.routine,'workflow/flows/selected.json'));
+  const flow=JSON.parse(fs.readFileSync(path.join(f.routine,'workflow/flow.json'),'utf8'));
+  fs.rmSync(path.join(f.routine,'workflow/flow.json'));
+  fs.writeFileSync(path.join(f.routine,'workflow/flows/selected.json'),JSON.stringify({lockGroup:'run',...flow},null,2));
   const runner=path.join(f.routine,'run.'+extension);
   fs.writeFileSync(runner,fs.readFileSync(path.join(root,'assets/scenarios',type,'template/run.'+extension),'utf8').replaceAll('__ACCOUNT_ID__','u7').replaceAll('__ACCOUNT_EMAIL__','test@example.com').replaceAll('__TIMEZONE__','Asia/Seoul'));
   if(process.platform==='darwin') {
@@ -73,9 +75,26 @@ for(const type of ['basic','browser-monitor']) for(const extension of ['sh']) {
       assert.deepEqual(fs.readdirSync(outside),target==='flow'?['flow.json']:[]);
     }
   });
-  test(`${type} ${extension}: 미지원 인자는 계정 조회 전에 거부`,options,()=>{
+  test(`${type} ${extension}: 미지원 인자는 계정 조회 전에 거부`,options,()=>{ 
     const f=launcher(type,extension);
     assert.notEqual(f.invoke(['--dry-run']).status,0);
     assert.deepEqual(readCalls(f.calls),[]);
+  });
+  test(`${type} ${extension}: lockGroup이 없으면 잠금 없이 실행하고 잘못된 lockGroup은 거부`,options,()=>{ 
+    const f=launcher(type,extension);
+    const flowPath=path.join(f.routine,'workflow/flows/selected.json');
+    const flow=JSON.parse(fs.readFileSync(flowPath,'utf8'));
+    delete flow.lockGroup;
+    fs.writeFileSync(flowPath,JSON.stringify(flow,null,2));
+    const lock=path.join(f.routine,'runs/.run.lock');
+    fs.mkdirSync(lock,{recursive:true});fs.writeFileSync(path.join(lock,'pid'),'other-owner');
+    const out=f.invoke();
+    assert.equal(out.status,0,out.stderr+out.stdout);
+    assert.equal(fs.readFileSync(path.join(lock,'pid'),'utf8'),'other-owner');
+    const beforeBad=readCalls(f.calls).length;
+    fs.writeFileSync(flowPath,JSON.stringify({...flow,lockGroup:'../bad'},null,2));
+    const bad=f.invoke();
+    assert.equal(bad.status,2);
+    assert.equal(readCalls(f.calls).length,beforeBad);
   });
 }

@@ -11,7 +11,7 @@ node --test maintenance/tests/*.test.mjs    # 가짜 CLI로 흐름만 검사 (�
 
 실행 대상은 인자로 넘긴 `workflow/flows/<흐름명>.json`이다. 인자가 없거나 해당 파일이 없으면 실행하지 않는다. 테스트 발송처럼 동작이 다른 실행은 흐름 파일을 따로 만들어 이름으로 고른다(예: `check-test.json` → `./run.sh check-test`).
 
-실행 계정은 Aside 계정 번호 `__ACCOUNT_ID__`(`__ACCOUNT_EMAIL__`)로 고정돼 있으며 시간대는 `__TIMEZONE__`이다. 같은 폴더의 실행은 `runs/.run.lock`으로 겹치지 않게 막는다.
+실행 계정은 Aside 계정 번호 `__ACCOUNT_ID__`(`__ACCOUNT_EMAIL__`)로 고정돼 있으며 시간대는 `__TIMEZONE__`이다. 흐름 JSON의 `lockGroup`이 같으면 `runs/.<lockGroup>.lock`으로 겹치지 않게 막는다(기본 템플릿 `run`, 생략 시 잠금 없음).
 
 ## 지침과 기록
 

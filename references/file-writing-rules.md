@@ -55,6 +55,7 @@
 - 공통 엔진을 쓴다. 시나리오에 엔진 사본, Git 저장소, `.gitignore`를 만들지 않는다. 새 자동화는 `~/aside-automations/<slug>`에 만든다.
 - 흐름의 `contextFile`과 `instructionFile`은 시나리오 기준 상대경로로 쓰고 실제 파일과 맞춘다. `startStep`과 이동 규칙의 `step`은 단계 ID를 가리키며, 단계 지침 파일 이름은 단계 ID와 같게 한다.
 - `initialState`에 `현재턴결과`와 `stateKey`, `when`에서 쓰는 상태를 모두 `미실행`으로 선언한다. 단계 지침이 반환하는 값과 흐름의 기대값을 맞춘다.
+- 흐름에 잠금이 필요하면 `lockGroup`(소문자 영숫자·하이픈)을 둔다. 같은 `lockGroup`을 쓰는 흐름은 `runs/.<lockGroup>.lock`을 공유해 겹쳐 실행되지 않고, 생략하면 잠금 없이 실행한다.
 - `when`은 값이 같은지 비교하며 조건이 여러 개면 모두 맞아야 한다. 가능한 모든 결과 조합에서 규칙이 정확히 하나만 맞게 쓰고 테스트로 확인한다.
 - 이동 규칙에는 `step`과 `finishWithStatus` 중 하나만 둔다. 확인하지 못한 경우도 알림과 정리를 거쳐 `handed_off` 또는 `incomplete`로 끝낸다.
 - `maintenance/tests/`는 템플릿 그대로 둔다. 흐름 파일에서 경로를 계산해 모든 결과 조합의 종료, 실행기 인자 검사, 잠금, 예약 등록을 확인한다.

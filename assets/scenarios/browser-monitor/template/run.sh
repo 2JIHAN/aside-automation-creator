@@ -19,14 +19,19 @@ FLOW="workflow/flows/$1.json"
 
 [ ! -L runs ] || { echo '실행 기록 폴더의 심볼릭 링크를 따라가지 않습니다.' >&2; exit 4; }
 mkdir -p runs
-# 같은 폴더의 실행과 Slack 피드백 처리가 겹치지 않게 잠근다. 피드백 수신기도 이 잠금을 확인한다.
-LOCK="$DIR/runs/.run.lock"
-mkdir "$LOCK" 2>/dev/null || { echo "이미 실행 중이거나 잠금이 남아 있습니다: $LOCK" >&2; exit 4; }
 OUT=
+LOCK=
 # 내가 만든 잠금과 임시 출력만 지우고 다른 실행이나 오래된 잠금은 보존한다.
-trap 'if [ -n "$OUT" ] && [ -f "$OUT" ] && [ ! -L "$OUT" ]; then rm -f "$OUT"; fi; if [ ! -L "$LOCK" ] && [ -f "$LOCK/pid" ] && [ ! -L "$LOCK/pid" ] && [ "$(cat "$LOCK/pid")" = "$$" ]; then rm -f "$LOCK/pid"; rmdir "$LOCK"; fi' EXIT
+trap 'if [ -n "$OUT" ] && [ -f "$OUT" ] && [ ! -L "$OUT" ]; then rm -f "$OUT"; fi; if [ -n "$LOCK" ] && [ ! -L "$LOCK" ] && [ -f "$LOCK/pid" ] && [ ! -L "$LOCK/pid" ] && [ "$(cat "$LOCK/pid")" = "$$" ]; then rm -f "$LOCK/pid"; rmdir "$LOCK"; fi' EXIT
 trap 'exit 143' HUP INT TERM
-echo "$$" > "$LOCK/pid"
+# 흐름 파일에 lockGroup이 있으면 같은 그룹의 실행과 Slack 피드백 처리가 겹치지 않게 잠근다.
+LOCK_GROUP=$("$NODE" -e 'const f=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(f.lockGroup!==undefined){if(typeof f.lockGroup!=="string"||!/^[a-z0-9-]+$/.test(f.lockGroup))process.exit(2); console.log(f.lockGroup)}' "$FLOW") || { echo "잠금 그룹 이름이 올바르지 않습니다: $FLOW" >&2; exit 2; }
+if [ -n "$LOCK_GROUP" ]; then
+  CANDIDATE="$DIR/runs/.$LOCK_GROUP.lock"
+  mkdir "$CANDIDATE" 2>/dev/null || { echo "이미 실행 중이거나 잠금이 남아 있습니다: $CANDIDATE" >&2; exit 4; }
+  LOCK="$CANDIDATE"
+  echo "$$" > "$LOCK/pid"
+fi
 
 # 실행 계정은 제작 때 `aside account list`로 확인한 Aside 계정 번호로 고정한다.
 # 이메일로 다시 찾지 않으므로 로그아웃 표시나 이메일 표기 차이와 관계없이 같은 계정으로 실행한다.
