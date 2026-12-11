@@ -11,7 +11,7 @@ const CHANNEL = 'D_DM';
 const ALERT = '1795061637.730209';
 const OLD_ALERT = '1795000000.000001';
 
-function setup({ answer = '최연우 건을 확인 필요에서 뺐습니다.', outcome = 'completed' } = {}) {
+function setup({ answer = '변경 완료\n최연우 건을 확인 필요에서 뺐습니다.', outcome = 'completed', slow = false } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'slack-feedback-')));
   const routine = path.join(root, 'routine');
   const dataDir = path.join(root, 'data');
@@ -28,9 +28,10 @@ function setup({ answer = '최연우 건을 확인 필요에서 뺐습니다.', 
   };
   const resume = async (session, prompt) => {
     resumes.push({ session, prompt, lock: fs.existsSync(path.join(routine, 'runs', '.run.lock')) });
+    if (slow) await new Promise(resolve => setTimeout(resolve, 15));
     return { outcome, answer };
   };
-  const receiver = makeReceiver({ getConfig: () => ({ slackUserId: SELF, routines: [routine] }), dataDir, api, resume });
+  const receiver = makeReceiver({ getConfig: () => ({ slackUserId: SELF, routines: [routine] }), dataDir, api, resume, ...(slow ? { placeholderDelayMs: 0 } : {}) });
   return { root, routine, dataDir, calls, resumes, receiver };
 }
 
@@ -118,7 +119,7 @@ test('보낸 세션을 아는 알림 스레드의 지원하지 않는 메시지�
 });
 
 test('반영에 성공하면 답변중 댓글을 지우고 작성자를 태그한 요약과 함께 👀를 ✅로 바꾼다', async () => {
-  const { receiver, calls, resumes, routine, dataDir } = setup();
+  const { receiver, calls, resumes, routine, dataDir } = setup({ slow: true });
   await receiver.accept(reply('7.1', { subtype: 'file_share', files: [{ name: 'a.png', permalink: 'https://x/a' }] }));
   calls.length = 0;
   await receiver.processQueue();
@@ -129,12 +130,12 @@ test('반영에 성공하면 답변중 댓글을 지우고 작성자를 태그�
   assert.match(resumes[0].prompt, /- a\.png: https:\/\/x\/a/);
   assert.ok(resumes[0].prompt.includes(routine));
   assert.ok(!resumes[0].prompt.includes(USER), '태그는 수신기가 붙이므로 작성자 ID는 세션에 넘기지 않는다');
-  assert.deepEqual(methods(calls), ['reactions.add', 'chat.postMessage', 'chat.delete', 'chat.postMessage', 'reactions.remove', 'reactions.add']);
-  assert.deepEqual(calls[1][1], { channel: CHANNEL, thread_ts: ALERT, text: PLACEHOLDER });
-  assert.deepEqual(calls[2][1], { channel: CHANNEL, ts: '9.1' });
-  assert.equal(calls[3][1].text, `<@${USER}>\n최연우 건을 확인 필요에서 뺐습니다.`);
-  assert.equal(calls[4][1].name, 'eyes');
-  assert.equal(calls[5][1].name, 'white_check_mark');
+  assert.deepEqual(methods(calls), ['chat.postMessage', 'chat.delete', 'chat.postMessage', 'reactions.remove', 'reactions.add']);
+  assert.deepEqual(calls[0][1], { channel: CHANNEL, thread_ts: ALERT, text: PLACEHOLDER });
+  assert.deepEqual(calls[1][1], { channel: CHANNEL, ts: '9.1' });
+  assert.equal(calls[2][1].text, `<@${USER}>\n최연우 건을 확인 필요에서 뺐습니다.`);
+  assert.equal(calls[3][1].name, 'eyes');
+  assert.equal(calls[4][1].name, 'white_check_mark');
   assert.ok(!fs.existsSync(path.join(routine, 'runs', '.run.lock')), '처리 뒤 잠금을 푼다');
   assert.ok(fs.existsSync(path.join(dataDir, 'done', `${CHANNEL}-7.1.json`)));
 });
@@ -216,3 +217,24 @@ test('연결은 알림 단계에 지침을 한 번만 추가하고 해제하면 
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dataDir, 'config.json'), 'utf8')).routines, []);
   assert.throws(() => connect(routine, path.join(root, 'outside.md'), dataDir));
 });
+
+for (const [answer, expected, reaction] of [
+  ['리액션만', null, 'white_check_mark'],
+  ['리액션만: +1', null, '+1'],
+  ['리액션만: raised_hands', null, 'raised_hands'],
+  ['리액션만: custom', null, 'white_check_mark'],
+  ['답변 완료\n예약 날짜가 달라 별도 집계입니다.', '예약 날짜가 달라 별도 집계입니다.', null],
+  ['처리 불가\n캘린더 변경 권한이 없습니다.', '캘린더 변경 권한이 없습니다.', 'warning'],
+]) {
+  test(`댓글 결과를 분리한다: ${answer.split('\n')[0]}`, async () => {
+    const { receiver, calls, resumes } = setup({ answer });
+    await receiver.accept(reply('12.1', { text: '테스트 댓글' }));
+    calls.length = 0;
+    await receiver.processQueue();
+    assert.match(resumes[0].prompt, /slack-feedback\.md/);
+    const posts = calls.filter(([m]) => m === 'chat.postMessage').map(([, body]) => body.text);
+    assert.deepEqual(posts, expected ? [`<@${USER}>\n${expected}`] : []);
+    assert.deepEqual(calls.filter(([m]) => m === 'reactions.add').map(([, body]) => body.name), reaction ? [reaction] : []);
+    assert.ok(calls.some(([m, body]) => m === 'reactions.remove' && body.name === 'eyes'));
+  });
+}

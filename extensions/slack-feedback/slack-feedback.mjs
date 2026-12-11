@@ -141,12 +141,7 @@ export function buildPrompt(job) {
     job.text,
     ...(job.files?.length ? ['', '첨부 파일 (내용이 필요하면 Slack에서 열어 확인하세요):', ...job.files.map(file => `- ${file.name}: ${file.url}`)] : []),
     '',
-    '이 자동화의 지침과 허용 범위 안에서 피드백을 반영하세요. 다음 실행이 읽는 기록에도 반영해야 하면 함께 고치세요.',
-    '허용 범위를 넘거나 사람이 판단해야 하는 내용은 반영하지 말고 그 이유를 답하세요.',
-    'Slack에는 직접 보내지 마세요. 마지막 답변을 수신기가 같은 스레드에 올립니다.',
-    '마지막 답변은 Slack에 그대로 올립니다. 피드백 내용을 되풀이하지 말고, 실제로 바꾼 것과 못 한 것만 최대한 짧게 쓰세요.',
-    '무엇을 고쳤는지와 언제부터 적용되는지처럼 사용자가 알아야 할 핵심은 빼지 마세요.',
-    `하나도 반영하지 못했으면 첫 줄을 "${FAIL_PREFIX}"로 시작하세요.`,
+    `댓글 처리와 반환 형식: ${fileURLToPath(new URL('./slack-feedback.md', import.meta.url))}를 읽고 따르세요.`,
   ].join('\n');
 }
 
@@ -184,7 +179,7 @@ export function describe(event) {
   };
 }
 
-export function makeReceiver({ getConfig, dataDir, api, resume }) {
+export function makeReceiver({ getConfig, dataDir, api, resume, placeholderDelayMs = 20_000 }) {
   const queueDir = path.join(dataDir, 'queue');
   const doneDir = path.join(dataDir, 'done');
   const dumpDir = path.join(dataDir, 'dump');
@@ -223,14 +218,14 @@ export function makeReceiver({ getConfig, dataDir, api, resume }) {
     fs.rmSync(file, { force: true });
   }
 
-  async function reply(job, ok, summary) {
+  async function reply(job, reaction, summary) {
     if (job.placeholderTs) await api('chat.delete', { channel: job.channel, ts: job.placeholderTs }).catch(error => log('답변중 댓글 삭제 실패', error.message));
-    await post(job.channel, job.threadTs, job.user, summary);
+    if (summary) await post(job.channel, job.threadTs, job.user, summary);
     // 진행 표시는 하나만 남도록 👀를 결과 이모지로 바꾼다.
     try { await api('reactions.remove', { channel: job.channel, timestamp: job.ts, name: 'eyes' }); } catch (error) {
       if (error.slackError !== 'no_reaction') log('리액션 삭제 실패', error.message);
     }
-    await react(job.channel, job.ts, ok ? 'white_check_mark' : 'warning');
+    if (reaction) await react(job.channel, job.ts, reaction);
   }
 
   // 덤프통은 보낸 세션을 아는 알림이나 더일이 글의 스레드에서 처리하지 못한 일만 담는다.
@@ -299,19 +294,46 @@ export function makeReceiver({ getConfig, dataDir, api, resume }) {
       // 처리 시작을 먼저 기록해야 그 사이에 들어온 수정이 반영된 것처럼 보이지 않는다.
       job.startedAt = new Date().toISOString();
       writeJson(file, job);
-      await react(job.channel, job.ts, 'eyes');
-      job.placeholderTs = (await api('chat.postMessage', { channel: job.channel, thread_ts: job.threadTs, text: PLACEHOLDER })).ts;
-      writeJson(file, job);
+      let placeholder;
+      const timer = setTimeout(() => {
+        placeholder = api('chat.postMessage', { channel: job.channel, thread_ts: job.threadTs, text: PLACEHOLDER })
+          .then(({ ts }) => {
+            job.placeholderTs = ts;
+            writeJson(file, job);
+          }).catch(error => log('답변중 댓글 실패', error.message));
+      }, placeholderDelayMs);
       let result;
-      try { result = await resume(job.session, buildPrompt(job)); } catch (error) { result = { outcome: 'failed', error: error.message }; }
+      try { result = await resume(job.session, buildPrompt(job)); }
+      catch (error) { result = { outcome: 'failed', error: error.message }; }
+      finally { clearTimeout(timer); await placeholder; }
+
       const answer = (result.answer || '').trim();
-      const ok = result.outcome === 'completed' && Boolean(answer) && !answer.startsWith(FAIL_PREFIX);
+      const [status, ...lines] = answer.split('\n');
+      const body = lines.join('\n').trim();
+      let reaction = null;
+      let summary = body;
+      let ok = true;
+      if (result.outcome !== 'completed') {
+        ok = false;
+        summary = notice(REASONS.sessionFailed);
+      } else if (/^리액션만(?::[^\n]*)?$/.test(answer) && lines.length === 0) {
+        const choice = answer.slice('리액션만'.length + 1).trim();
+        reaction = ['+1', 'white_check_mark', 'raised_hands'].includes(choice) ? choice : 'white_check_mark';
+      } else if (status === '변경 완료' && body) {
+        reaction = 'white_check_mark';
+      } else if (status === '답변 완료' && body) {
+        // 질문에 답하는 데 변경 완료 표시는 필요하지 않다.
+      } else {
+        ok = false;
+        summary = status === '처리 불가' && body ? body
+          : answer.startsWith(FAIL_PREFIX) ? answer : notice(REASONS.noAnswer);
+      }
       if (result.error) log('Aside 작업 오류', job.id, result.error);
-      await reply(job, ok, answer || notice(result.outcome === 'completed' ? REASONS.noAnswer : REASONS.sessionFailed));
+      await reply(job, ok ? reaction : 'warning', summary);
       job.result = { ok, outcome: result.outcome };
     } catch (error) {
       log('피드백 처리 실패', job.id, error.message);
-      await reply(job, false, notice(REASONS.receiverError));
+      await reply(job, 'warning', notice(REASONS.receiverError));
       job.result = { ok: false, error: error.message };
     } finally { releaseLock(lock); }
     job.finishedAt = new Date().toISOString();
@@ -344,7 +366,7 @@ export function makeReceiver({ getConfig, dataDir, api, resume }) {
       const file = path.join(queueDir, name);
       const job = readJson(file);
       if (!job?.startedAt) continue;
-      await reply(job, false, INTERRUPTED);
+      await reply(job, 'warning', INTERRUPTED);
       job.result = { ok: false, error: 'interrupted' };
       job.finishedAt = new Date().toISOString();
       moveToDone(file, job);
