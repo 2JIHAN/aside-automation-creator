@@ -83,6 +83,8 @@ function main() {
 
       if (!run.sessionId) {
         prompt += `\n필수 배경지식: \`${contextFile}\`\n`;
+        const globalRulesFile = decodeURIComponent(new URL("./references/global-rules.md", import.meta.url).pathname);
+        if (fs.existsSync(globalRulesFile)) prompt += `공통 규칙: \`${globalRulesFile}\`\n`;
       }
 
       const instructionFile = path.join(root, step.instructionFile);

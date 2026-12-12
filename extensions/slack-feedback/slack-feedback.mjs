@@ -142,6 +142,7 @@ export function buildPrompt(job) {
     ...(job.files?.length ? ['', '첨부 파일 (내용이 필요하면 Slack에서 열어 확인하세요):', ...job.files.map(file => `- ${file.name}: ${file.url}`)] : []),
     '',
     `댓글 처리와 반환 형식: ${fileURLToPath(new URL('./slack-feedback.md', import.meta.url))}를 읽고 따르세요.`,
+    ...(fs.existsSync(fileURLToPath(new URL('../../references/global-rules.md', import.meta.url))) ? [`공통 규칙: ${fileURLToPath(new URL('../../references/global-rules.md', import.meta.url))}`] : []),
   ].join('\n');
 }
 
