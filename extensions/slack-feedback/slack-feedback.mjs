@@ -180,19 +180,93 @@ export function describe(event) {
   };
 }
 
-export function makeReceiver({ getConfig, dataDir, api, resume, placeholderDelayMs = 20_000 }) {
+export function makeReceiver({ getConfig, dataDir, api, resume, placeholderDelayMs = 20_000, defaultRunsDir = path.join(HOME, 'aside-automations', 'runs') }) {
   const queueDir = path.join(dataDir, 'queue');
   const doneDir = path.join(dataDir, 'done');
   const dumpDir = path.join(dataDir, 'dump');
   let running = false;
   let again = false;
 
-  function findLink(channel, threadTs) {
-    for (const routine of getConfig().routines || []) {
+  function resolveRoutineForRun(runsDir, run, fallbackRoutine) {
+    const parent = path.dirname(runsDir);
+    if (run.flowFile && fs.existsSync(path.join(parent, run.flowFile))) return parent;
+    if (run.flowFile) {
+      try {
+        for (const entry of fs.readdirSync(parent, { withFileTypes: true })) {
+          if (!entry.isDirectory() || entry.name.startsWith('.') || entry.name === 'runs') continue;
+          const candidate = path.join(parent, entry.name);
+          if (fs.existsSync(path.join(candidate, run.flowFile))) return candidate;
+        }
+      } catch {}
+    }
+    return fallbackRoutine || parent;
+  }
+
+  async function findRunByTimestamp(routines, channel, threadTs) {
+    const msgMs = Number(threadTs) * 1000;
+    if (!Number.isFinite(msgMs) || msgMs <= 0) return null;
+    const runsSources = defaultRunsDir ? [{ runsDir: defaultRunsDir, fallbackRoutine: null }] : [];
+    for (const routine of routines) {
+      runsSources.push({ runsDir: path.join(routine, 'runs'), fallbackRoutine: routine });
+      runsSources.push({ runsDir: path.join(path.dirname(routine), 'runs'), fallbackRoutine: routine });
+    }
+    const seenDirs = new Set();
+    const candidates = [];
+    for (const { runsDir, fallbackRoutine } of runsSources) {
+      if (seenDirs.has(runsDir) || !fs.existsSync(runsDir)) continue;
+      seenDirs.add(runsDir);
+      let entries;
+      try { entries = fs.readdirSync(runsDir, { withFileTypes: true }); } catch { continue; }
+      for (const entry of entries) {
+        if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+        const runDir = path.join(runsDir, entry.name);
+        const runFile = path.join(runDir, 'run.json');
+        try {
+          const st = fs.statSync(runFile);
+          if (st.mtimeMs < msgMs - 3600_000) continue;
+        } catch { continue; }
+        const run = readJson(runFile);
+        if (!run || !/^[A-Za-z0-9_-]+$/.test(run.sessionId || '')) continue;
+        const startMs = Date.parse(run.startedAt);
+        const endMs = Date.parse(run.finishedAt);
+        if (Number.isFinite(startMs) && Number.isFinite(endMs) && startMs - 2000 <= msgMs && msgMs <= endMs + 2000) {
+          candidates.push({ routine: resolveRoutineForRun(runsDir, run, fallbackRoutine), runDir, session: run.sessionId });
+        }
+      }
+    }
+    if (!candidates.length) return null;
+    let chosen = candidates.length === 1 ? candidates[0] : null;
+    if (!chosen && api) {
+      try {
+        const res = await api('conversations.history', { channel, latest: threadTs, inclusive: true, limit: 1 });
+        const text = (res.messages?.[0]?.text || '').replace(/\s+/g, ' ').trim();
+        const snippet = text.slice(0, 40);
+        if (snippet) {
+          for (const c of candidates) {
+            const mdFiles = ['notification.md', 'report.md'].map(f => path.join(c.runDir, f)).filter(f => fs.existsSync(f));
+            if (mdFiles.some(f => fs.readFileSync(f, 'utf8').replace(/\s+/g, ' ').includes(snippet))) {
+              chosen = c;
+              break;
+            }
+          }
+        }
+      } catch (error) { log('겹치는 실행 판별 실패', error.message); }
+    }
+    if (!chosen) return null;
+    const link = { session: chosen.session, channel, ts: threadTs, routine: chosen.routine };
+    try { writeJson(path.join(dataDir, 'links', `${channel}-${threadTs}.json`), link); } catch {}
+    return link;
+  }
+
+  async function findLink(channel, threadTs) {
+    const cached = readJson(path.join(dataDir, 'links', `${channel}-${threadTs}.json`));
+    if (cached && /^[A-Za-z0-9_-]+$/.test(cached.session || '') && cached.routine) return cached;
+    const routines = getConfig().routines || [];
+    for (const routine of routines) {
       const link = readJson(path.join(routine, 'slack-feedback', 'links', `${channel}-${threadTs}.json`));
       if (link && /^[A-Za-z0-9_-]+$/.test(link.session || '')) return { ...link, routine };
     }
-    return null;
+    return findRunByTimestamp(routines, channel, threadTs);
   }
 
   // 같은 댓글이 대기열, 처리 완료, 덤프통 중 어디에 있는지 본다.
@@ -238,8 +312,7 @@ export function makeReceiver({ getConfig, dataDir, api, resume, placeholderDelay
   }
 
   // 대기열에 저장한 뒤에만 👀를 달아, 받은 것처럼 보이고 사라지는 댓글이 없게 한다.
-  async function enqueue(message) {
-    const link = findLink(message.channel, message.threadTs);
+  async function enqueue(message, link) {
     const { id } = stateOf(message);
     writeJson(path.join(queueDir, id + '.json'), {
       id, routine: link.routine, session: link.session, channel: message.channel, threadTs: message.threadTs,
@@ -262,29 +335,29 @@ export function makeReceiver({ getConfig, dataDir, api, resume, placeholderDelay
   }
 
   const isReply = message => Boolean(message.threadTs) && message.threadTs !== message.ts;
-  const linked = message => isReply(message) && Boolean(findLink(message.channel, message.threadTs));
 
   // 위에서부터 검사해 처음 맞는 분기 하나만 처리한다. 어디에도 맞지 않으면 아무것도 하지 않는다.
   const rules = [
     { name: 'self-or-bot', match: m => m.user === getConfig().slackUserId || Boolean(m.botId) },
     { name: 'duplicate', match: m => m.kind === 'reply' && stateOf(m).known },
-    { name: 'no-session', match: m => m.kind === 'reply' && isReply(m) && m.parentUser === getConfig().slackUserId && !linked(m),
+    { name: 'no-session', match: (m, link) => m.kind === 'reply' && isReply(m) && m.parentUser === getConfig().slackUserId && !link,
       handle: m => dump(m, 'no-session', REASONS.noSession) },
-    { name: 'queued', match: m => m.kind === 'reply' && linked(m), handle: enqueue },
+    { name: 'queued', match: (m, link) => m.kind === 'reply' && Boolean(link), handle: enqueue },
     { name: 'edited-before-start', match: m => m.kind === 'edit' && m.textChanged && Boolean(stateOf(m).queued) && !stateOf(m).started, handle: updateQueued },
     { name: 'edited-after-start', match: m => m.kind === 'edit' && m.textChanged && stateOf(m).started,
       handle: m => dump(m, 'edited-after-start', REASONS.editedAfterStart) },
     { name: 'deleted-before-start', match: m => m.kind === 'delete' && Boolean(stateOf(m).queued) && !stateOf(m).started, handle: cancelQueued },
     { name: 'deleted-after-start', match: m => m.kind === 'delete' && stateOf(m).started, handle: m => dump(m, 'deleted-after-start') },
-    { name: 'unsupported', match: m => m.kind === 'other' && linked(m), handle: m => dump(m, 'unsupported', REASONS.unsupported) },
+    { name: 'unsupported', match: (m, link) => m.kind === 'other' && Boolean(link), handle: m => dump(m, 'unsupported', REASONS.unsupported) },
   ];
 
   async function accept(event) {
     const message = describe(event);
     if (!message) return 'ignored';
-    const rule = rules.find(item => item.match(message));
+    const link = isReply(message) ? await findLink(message.channel, message.threadTs) : null;
+    const rule = rules.find(item => item.match(message, link));
     if (!rule) return 'ignored';
-    if (rule.handle) await rule.handle(message);
+    if (rule.handle) await rule.handle(message, link);
     return rule.name;
   }
 
@@ -324,6 +397,10 @@ export function makeReceiver({ getConfig, dataDir, api, resume, placeholderDelay
         reaction = 'white_check_mark';
       } else if (status === '답변 완료' && body) {
         // 질문에 답하는 데 변경 완료 표시는 필요하지 않다.
+      } else if (status !== '처리 불가' && !answer.startsWith(FAIL_PREFIX) && answer) {
+        // 상태 줄을 못 알아봐도 답이 있으면 버리지 않고 그대로 보낸다(오타 등). 상태 줄처럼 보이는 첫 줄만 뺀다.
+        summary = /완료\s*$/.test(status.trim()) && body ? body : answer;
+        log('상태 줄 인식 실패, 답 본문 전달', job.id, status);
       } else {
         ok = false;
         summary = status === '처리 불가' && body ? body

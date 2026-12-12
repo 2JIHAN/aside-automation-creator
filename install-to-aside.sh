@@ -318,6 +318,7 @@ main() {
     for file in SKILL.md engine.mjs README.md install-to-aside.sh; do
       package_file "$source_directory/$file" "$target/$file"
     done
+    if [ -f "$source_directory/run.sh" ]; then package_file "$source_directory/run.sh" "$target/run.sh"; fi
     if [ -f "$source_directory/clear-quarantine.sh" ]; then package_file "$source_directory/clear-quarantine.sh" "$target/clear-quarantine.sh"; fi
     if [ -d "$source_directory/references" ]; then package_tree "$source_directory/references" "$target/references"; fi
     for file in assets runtime; do

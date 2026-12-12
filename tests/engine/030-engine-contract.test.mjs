@@ -265,3 +265,23 @@ test('run.json과 ENGINE_RESULT에 durationMs가 기록된다', () => {
   const saved = JSON.parse(fs.readFileSync(path.join(run.runDir, 'run.json'), 'utf8'));
   assert.equal(saved.durationMs, expected);
 });
+
+test('ASIDE_RUNS_DIR가 설정되면 공용 runs 폴더에 실행 결과를 저장한다', () => {
+  const f = fixture(success());
+  const sharedRuns = path.join(f.dir, 'shared-runs');
+  const out = spawnSync(process.execPath, [f.engine, 'u1', f.routine], { env: { ...f.env, ASIDE_RUNS_DIR: sharedRuns }, encoding: 'utf8' });
+  assert.equal(out.status, 0, out.stderr);
+  const [run] = lines(out.stdout, 'ENGINE_RESULT=');
+  assert.ok(run.runDir.startsWith(sharedRuns + path.sep), run.runDir);
+  assert.equal(fs.existsSync(path.join(f.routine, 'runs')), false);
+});
+
+test('ASIDE_RUNS_DIR가 설정되면 공용 runs 폴더에 실행 결과를 저장한다', () => {
+  const f = fixture(success());
+  const sharedRuns = path.join(f.dir, 'shared-runs');
+  const out = spawnSync(process.execPath, [f.engine, 'u1', f.routine], { env: { ...f.env, ASIDE_RUNS_DIR: sharedRuns }, encoding: 'utf8' });
+  assert.equal(out.status, 0, out.stderr);
+  const [run] = lines(out.stdout, 'ENGINE_RESULT=');
+  assert.ok(run.runDir.startsWith(sharedRuns + path.sep), run.runDir);
+  assert.equal(fs.existsSync(path.join(f.routine, 'runs')), false);
+});

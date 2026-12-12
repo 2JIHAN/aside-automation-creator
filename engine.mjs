@@ -38,7 +38,7 @@ function main() {
   const two = (n) => String(n).padStart(2, "0");
   const stamp = `${started.getFullYear()}${two(started.getMonth() + 1)}${two(started.getDate())}${two(started.getHours())}${two(started.getMinutes())}${two(started.getSeconds())}`;
   const folderName = `${stamp}-${path.basename(flowFile, ".json")}`;
-  const runsRoot = path.join(root, "runs");
+  const runsRoot = process.env.ASIDE_RUNS_DIR ? path.resolve(process.env.ASIDE_RUNS_DIR) : path.join(root, "runs");
   if (fs.existsSync(runsRoot) && fs.lstatSync(runsRoot).isSymbolicLink()) {
     throw Error("실행 기록 폴더의 심볼릭 링크를 따라가지 않습니다.");
   }

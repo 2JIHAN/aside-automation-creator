@@ -31,7 +31,7 @@ function setup({ answer = '변경 완료\n최연우 건을 확인 필요에서 �
     if (slow) await new Promise(resolve => setTimeout(resolve, 15));
     return { outcome, answer };
   };
-  const receiver = makeReceiver({ getConfig: () => ({ slackUserId: SELF, routines: [routine] }), dataDir, api, resume, ...(slow ? { placeholderDelayMs: 0 } : {}) });
+  const receiver = makeReceiver({ getConfig: () => ({ slackUserId: SELF, routines: [routine] }), dataDir, api, resume, defaultRunsDir: path.join(root, 'runs'), ...(slow ? { placeholderDelayMs: 0 } : {}) });
   return { root, routine, dataDir, calls, resumes, receiver };
 }
 
@@ -238,3 +238,69 @@ for (const [answer, expected, reaction] of [
     assert.ok(calls.some(([m, body]) => m === 'reactions.remove' && body.name === 'eyes'));
   });
 }
+
+test('links 파일이 없어도 공용 runs의 실행 시각으로 세션을 자동 매칭해 캐시한다', async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'slack-feedback-auto-')));
+  const scenario = path.join(root, 'does-mail');
+  const sharedRuns = path.join(root, 'runs');
+  const runDir = path.join(sharedRuns, '20261212100000-collect-mail');
+  const dataDir = path.join(root, 'data');
+  fs.mkdirSync(path.join(scenario, 'workflow', 'flows'), { recursive: true });
+  fs.writeFileSync(path.join(scenario, 'workflow', 'flows', 'collect-mail.json'), '{}');
+  fs.mkdirSync(runDir, { recursive: true });
+  fs.mkdirSync(dataDir, { recursive: true });
+  const startedAt = '2026-12-12T01:00:00.000Z';
+  const finishedAt = '2026-12-12T01:00:10.000Z';
+  fs.writeFileSync(path.join(runDir, 'run.json'), JSON.stringify({
+    sessionId: 'sess_auto_1',
+    flowFile: 'workflow/flows/collect-mail.json',
+    startedAt,
+    finishedAt,
+  }));
+  const msgTs = String((Date.parse(startedAt) + 5000) / 1000);
+  const receiver = makeReceiver({
+    getConfig: () => ({ slackUserId: SELF, routines: [] }),
+    dataDir,
+    defaultRunsDir: sharedRuns,
+    api: async () => ({ ok: true }),
+    resume: async () => ({ outcome: 'completed', answer: '완료' }),
+  });
+  assert.equal(await receiver.accept(reply('99.1', { thread_ts: msgTs })), 'queued');
+  const q = JSON.parse(fs.readFileSync(path.join(dataDir, 'queue', `${CHANNEL}-99.1.json`), 'utf8'));
+  assert.equal(q.session, 'sess_auto_1');
+  assert.equal(q.routine, scenario);
+  assert.ok(fs.existsSync(path.join(dataDir, 'links', `${CHANNEL}-${msgTs}.json`)));
+});
+
+test('links 파일이 없어도 공용 runs의 실행 시각으로 세션을 자동 매칭해 캐시한다', async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'slack-feedback-auto-')));
+  const scenario = path.join(root, 'does-mail');
+  const sharedRuns = path.join(root, 'runs');
+  const runDir = path.join(sharedRuns, '20261212100000-collect-mail');
+  const dataDir = path.join(root, 'data');
+  fs.mkdirSync(path.join(scenario, 'workflow', 'flows'), { recursive: true });
+  fs.writeFileSync(path.join(scenario, 'workflow', 'flows', 'collect-mail.json'), '{}');
+  fs.mkdirSync(runDir, { recursive: true });
+  fs.mkdirSync(dataDir, { recursive: true });
+  const startedAt = '2026-12-12T01:00:00.000Z';
+  const finishedAt = '2026-12-12T01:00:10.000Z';
+  fs.writeFileSync(path.join(runDir, 'run.json'), JSON.stringify({
+    sessionId: 'sess_auto_1',
+    flowFile: 'workflow/flows/collect-mail.json',
+    startedAt,
+    finishedAt,
+  }));
+  const msgTs = String((Date.parse(startedAt) + 5000) / 1000);
+  const receiver = makeReceiver({
+    getConfig: () => ({ slackUserId: SELF, routines: [] }),
+    dataDir,
+    defaultRunsDir: sharedRuns,
+    api: async () => ({ ok: true }),
+    resume: async () => ({ outcome: 'completed', answer: '완료' }),
+  });
+  assert.equal(await receiver.accept(reply('99.1', { thread_ts: msgTs })), 'queued');
+  const q = JSON.parse(fs.readFileSync(path.join(dataDir, 'queue', `${CHANNEL}-99.1.json`), 'utf8'));
+  assert.equal(q.session, 'sess_auto_1');
+  assert.equal(q.routine, scenario);
+  assert.ok(fs.existsSync(path.join(dataDir, 'links', `${CHANNEL}-${msgTs}.json`)));
+});
